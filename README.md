@@ -1,0 +1,72 @@
+# Solitaire
+
+Classic Klondike solitaire for Android. **Draw 3**, unlimited passes through the
+stock, unlimited undo, random hints, and a solver that can tell you whether a
+deal can still be won.
+
+Package `com.databarn8.solitaire`, minSdk 26, Compose UI.
+
+## What it does
+
+- **Klondike, Draw 3** — 7 tableau columns, 4 foundations, stock and waste.
+- **Tap to move.** Tap a card or a sequence, then tap where it should go.
+  Double-tap a top card to send it to a foundation when that is legal.
+- **Hint** — picks a *random legal move*, not a winning line. Press it again and
+  you get a different move. Foundation-to-tableau moves and stock draws are only
+  suggested when nothing better exists.
+- **Unlimited undo** — as far back as the start of the deal, including draws.
+- **Two deal modes**
+  - *Winnable deals* — dealt from a pool of seeds that were verified with a full
+    solution search. Every one of them can be finished.
+  - *Classic random* — a normal shuffle, exactly like a real game. Some deals
+    have no solution.
+- **Honest verdicts**
+  - *No moves left* — when no legal move exists and cycling the stock returns to
+    the same position. The app offers a new game.
+  - *Check winnability* — runs the solver in the background and reports
+    **Winnable** (with the solution length), **Unwinnable** (only when the whole
+    search space was exhausted), or **Unknown** (budget reached — it never
+    claims unwinnable without a completed proof).
+
+## Random-deal odds (why the two modes exist)
+
+Klondike Draw 3 with unlimited passes is winnable **81.945% ± 0.084%** of the
+time with perfect play (Gent, *The Winnability of Klondike Solitaire and Many
+Other Patience Games*, 2019, 1,000,000 deals). Human win rates are far lower
+(~11–12%), because players cannot see the hidden cards. About **18% of random
+Draw 3 deals have no solution at all** — which is why a classic deal sometimes
+cannot be finished no matter how well you play.
+
+## Build
+
+```bash
+./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Requires JDK 17 (`JAVA_HOME=/opt/android-studio/jbr`) and an Android SDK with
+compileSdk 33.
+
+## Tests
+
+```bash
+./gradlew testDebugUnitTest
+```
+
+- Rules: deal shape, draw-3 and recycle order (a full cycle reproduces the same
+  order, so unlimited passes are sound), dead-end detection.
+- `GEN_STATS=1 ./gradlew testDebugUnitTest --tests '*SolverToolTest*'` measures
+  the solver's real solve rate over random deals.
+- `GEN_SEEDS=1 ... generateWinnableSeeds` regenerates
+  `app/src/main/assets/winnable_seeds.txt`.
+
+## Layout
+
+```
+app/src/main/java/com/databarn8/solitaire/
+  game/Klondike.kt   rules, moves, undo-ready immutable states, hints
+  game/Solver.kt     DFS solver with safe-autoplay pruning
+  ui/GameController.kt  input handling, undo stack, dialogs, solver calls
+  ui/SolitaireScreen.kt board rendering
+  ui/Theme.kt        felt palette
+```
