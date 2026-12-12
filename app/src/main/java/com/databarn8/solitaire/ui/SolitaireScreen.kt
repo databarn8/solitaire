@@ -83,7 +83,7 @@ fun SolitaireScreen(controller: GameController) {
         val sidePad = 2.dp
         val gap = 2.dp
         val cardW = (maxWidth - sidePad * 2 - gap * 6) / 7
-        val cardH = cardW * 1.50f
+        val cardH = cardW * 1.62f
         val rowGap = 6.dp
         val headerH = 44.dp
         val tableauH = (maxHeight - headerH - cardH - rowGap * 2 - 4.dp).coerceAtLeast(100.dp)
