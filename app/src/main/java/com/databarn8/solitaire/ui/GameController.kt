@@ -4,12 +4,14 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.databarn8.solitaire.game.Card
 import com.databarn8.solitaire.game.GameState
 import com.databarn8.solitaire.game.Klondike
 import com.databarn8.solitaire.game.Move
 import com.databarn8.solitaire.game.Solver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -46,6 +48,8 @@ class GameController(
         private set
     var hintText by mutableStateOf<String?>(null)
         private set
+    var flash by mutableStateOf<String?>(null)
+        private set
     var busy by mutableStateOf<String?>(null)
         private set
     var dialog by mutableStateOf<GameDialog?>(null)
@@ -58,9 +62,6 @@ class GameController(
     private var currentSeed: Long = 1L
     @Volatile
     private var cancelFlag = false
-    private var lastTapPile = -1
-    private var lastTapIndex = -1
-    private var lastTapTime = 0L
 
     val hasBundledSeeds: Boolean get() = winnableSeeds.isNotEmpty()
     val canUndo: Boolean get() = history.isNotEmpty()
@@ -82,14 +83,11 @@ class GameController(
         selection = null
         hint = null
         hintText = null
+        flash = null
         dialog = null
         errors = 0
         if (useMode == GameMode.WINNABLE) {
-            if (winnableSeeds.isNotEmpty()) {
-                dealVerified()
-            } else {
-                searchAndDeal()
-            }
+            if (winnableSeeds.isNotEmpty()) dealVerified() else searchAndDeal()
         } else {
             dealRandom()
         }
@@ -100,6 +98,7 @@ class GameController(
         selection = null
         hint = null
         hintText = null
+        flash = null
         dialog = null
         errors = 0
         state = Klondike.newGame(currentSeed, 3)
@@ -183,6 +182,14 @@ class GameController(
         dialog = null
     }
 
+    private fun say(text: String) {
+        flash = text
+        scope.launch {
+            delay(1700)
+            if (flash == text) flash = null
+        }
+    }
+
     // ---------------------------------------------------------------- moves
 
     fun tapStock() {
@@ -194,37 +201,29 @@ class GameController(
         push(next)
     }
 
+    /** Tapping empty space in a column: drop whatever is selected, or clear. */
     fun tapPile(pile: Int) {
         if (busy != null) return
-        val sel = selection
-        if (sel != null) {
-            val move = moveToPile(sel, pile)
-            if (move != null) {
-                applyMove(move)
-                return
-            }
+        val sel = selection ?: return
+        val move = moveToPile(sel, pile)
+        if (move != null) {
+            applyMove(move)
+        } else {
+            selection = null
+            hint = null
         }
-        selection = null
     }
 
+    /**
+     * Tapping a card:
+     *  - with a selection, try to move onto it;
+     *  - otherwise, play the obvious move immediately (safe foundation, or the only
+     *    legal tableau spot), and only fall back to selecting when there is a choice.
+     */
     fun tapCard(pile: Int, index: Int) {
         if (busy != null) return
         val cards = state.tableau[pile]
         val card = cards.getOrNull(index) ?: return
-
-        // Double tap on the same card sends it to a foundation when legal.
-        val now = System.currentTimeMillis()
-        val doubleTap = pile == lastTapPile && index == lastTapIndex && now - lastTapTime < 400
-        lastTapPile = pile
-        lastTapIndex = index
-        lastTapTime = now
-        if (doubleTap && index == cards.lastIndex && card.faceUp) {
-            val foundation = foundationFor(card)
-            if (foundation != null) {
-                applyMove(Move.TableauToFoundation(pile, foundation))
-                return
-            }
-        }
 
         val sel = selection
         if (sel != null) {
@@ -238,29 +237,56 @@ class GameController(
                 return
             }
         }
-        selection = if (card.faceUp && Klondike.validSequenceFrom(cards, index)) {
-            Selection.Tableau(pile, index)
-        } else {
-            null
+        if (!card.faceUp || !Klondike.validSequenceFrom(cards, index)) {
+            selection = null
+            return
         }
+
+        // A single top card can go somewhere on its own.
+        if (index == cards.lastIndex) {
+            val me = Selection.Tableau(pile, index)
+            val foundation = foundationFor(card)
+            if (foundation != null && isSafeForFoundation(card)) {
+                applyMove(Move.TableauToFoundation(pile, foundation))
+                return
+            }
+            val places = (0 until 7).filter { it != pile && moveToPile(me, it) != null }
+            if (places.size == 1) {
+                applyMove(moveToPile(me, places[0])!!)
+                return
+            }
+            if (places.isEmpty() && foundation == null) {
+                say("${card.label}: no legal place to move it")
+            }
+        }
+        selection = Selection.Tableau(pile, index)
+        hint = null
+        hintText = null
     }
 
     fun tapWaste() {
         if (busy != null) return
         val top = state.waste.lastOrNull() ?: return
-        val now = System.currentTimeMillis()
-        val doubleTap = lastTapPile == -2 && now - lastTapTime < 400
-        lastTapPile = -2
-        lastTapIndex = -1
-        lastTapTime = now
-        if (doubleTap) {
-            val foundation = foundationFor(top)
-            if (foundation != null) {
-                applyMove(Move.WasteToFoundation(foundation))
-                return
-            }
+        if (selection is Selection.Waste) {
+            selection = null
+            return
         }
-        selection = if (selection is Selection.Waste) null else Selection.Waste
+        val foundation = foundationFor(top)
+        if (foundation != null && isSafeForFoundation(top)) {
+            applyMove(Move.WasteToFoundation(foundation))
+            return
+        }
+        val places = (0 until 7).filter { moveToPile(Selection.Waste, it) != null }
+        if (places.size == 1) {
+            applyMove(Move.WasteToTableau(places[0]))
+            return
+        }
+        if (places.isEmpty() && foundation == null) {
+            say("${top.label}: no legal place to move it")
+        }
+        selection = Selection.Waste
+        hint = null
+        hintText = null
     }
 
     fun tapFoundation(pile: Int) {
@@ -281,13 +307,79 @@ class GameController(
             }
         }
         selection = if (state.foundations[pile].isNotEmpty()) Selection.Foundation(pile) else null
+        hint = null
+        hintText = null
     }
 
-    private fun foundationFor(card: com.databarn8.solitaire.game.Card): Int? {
+    // ------------------------------------------------------------ drag & drop
+
+    fun dropOnPile(sel: Selection, pile: Int): Boolean {
+        val move = moveToPile(sel, pile) ?: run {
+            say("That card cannot go there")
+            return false
+        }
+        applyMove(move)
+        return true
+    }
+
+    fun dropOnFoundation(sel: Selection, foundation: Int): Boolean {
+        val move = when (sel) {
+            is Selection.Tableau ->
+                if (sel.index == state.tableau[sel.pile].lastIndex) {
+                    Move.TableauToFoundation(sel.pile, foundation)
+                } else null
+            is Selection.Waste -> Move.WasteToFoundation(foundation)
+            is Selection.Foundation -> null
+        }
+        if (move == null || Klondike.apply(state, move) == null) {
+            say("That card cannot go there")
+            return false
+        }
+        applyMove(move)
+        return true
+    }
+
+    /** Pile numbers 0..6, plus 100 + foundation index. */
+    fun legalDestinations(): Set<Int> {
+        val sel = selection ?: return emptySet()
+        val out = HashSet<Int>(8)
+        for (p in 0 until 7) if (moveToPile(sel, p) != null) out.add(p)
+        val top = when (sel) {
+            is Selection.Tableau ->
+                if (sel.index == state.tableau[sel.pile].lastIndex) state.tableau[sel.pile].lastOrNull() else null
+            is Selection.Waste -> state.waste.lastOrNull()
+            is Selection.Foundation -> null
+        }
+        if (top != null) {
+            for (f in 0 until 4) {
+                if (Klondike.canPlaceOnFoundation(top, state.foundations[f])) out.add(100 + f)
+            }
+        }
+        return out
+    }
+
+    private fun foundationFor(card: Card): Int? {
         for (f in state.foundations.indices) {
             if (Klondike.canPlaceOnFoundation(card, state.foundations[f])) return f
         }
         return null
+    }
+
+    /**
+     * The same rule the solver uses: a card is safe to send home when both
+     * opposite-colour foundations already hold the rank below it, so no card that
+     * could still need it is outstanding.
+     */
+    private fun isSafeForFoundation(card: Card): Boolean {
+        val r = card.rank
+        if (r <= 1) return true
+        var redTop = 0
+        var blackTop = 0
+        for (pile in state.foundations) {
+            val top = pile.lastOrNull() ?: continue
+            if (top.red) redTop = maxOf(redTop, top.rank) else blackTop = maxOf(blackTop, top.rank)
+        }
+        return if (card.red) blackTop >= r - 1 else redTop >= r - 1
     }
 
     private fun moveToPile(sel: Selection, pile: Int): Move? = when (sel) {
@@ -319,6 +411,7 @@ class GameController(
         selection = null
         hint = null
         hintText = null
+        flash = null
         when {
             Klondike.isWon(state) -> dialog = GameDialog.Won
             Klondike.isDeadEnd(state) -> dialog = GameDialog.DeadEnd
@@ -332,6 +425,7 @@ class GameController(
         selection = null
         hint = null
         hintText = null
+        flash = null
         dialog = null
     }
 
@@ -346,6 +440,7 @@ class GameController(
         }
         hint = move
         hintText = Klondike.describe(state, move)
+        selection = null
     }
 
     // ------------------------------------------------------- winnability
@@ -386,5 +481,4 @@ class GameController(
             dialog = GameDialog.Message(title, text)
         }
     }
-
 }

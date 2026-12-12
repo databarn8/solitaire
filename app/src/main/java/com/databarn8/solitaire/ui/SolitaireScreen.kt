@@ -3,6 +3,7 @@ package com.databarn8.solitaire.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,15 +40,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.databarn8.solitaire.game.Card
+import com.databarn8.solitaire.game.Klondike
 import com.databarn8.solitaire.game.Move
 
 private val slotShape = RoundedCornerShape(6.dp)
@@ -59,52 +66,171 @@ private fun Modifier.noRipple(onClick: () -> Unit): Modifier = this.clickable(
     onClick = onClick
 )
 
+/** A card (or sequence) currently under the finger. */
+private data class DragState(
+    val source: Selection,
+    val cards: List<Card>,
+    val x: Float,
+    val y: Float
+)
+
 @Composable
 fun SolitaireScreen(controller: GameController) {
+    var drag by remember { mutableStateOf<DragState?>(null) }
+
     BoxWithConstraints(Modifier.fillMaxSize().background(Felt)) {
-        val sidePad = 6.dp
-        val gap = 4.dp
+        val density = LocalDensity.current
+        val sidePad = 2.dp
+        val gap = 2.dp
         val cardW = (maxWidth - sidePad * 2 - gap * 6) / 7
-        val cardH = cardW * 1.42f
-        val topGap = 10.dp
-        val headerH = 48.dp
-        val tableauH = (maxHeight - headerH - cardH - topGap - 8.dp).coerceAtLeast(120.dp)
+        val cardH = cardW * 1.50f
+        val rowGap = 6.dp
+        val headerH = 44.dp
+        val tableauH = (maxHeight - headerH - cardH - rowGap * 2 - 4.dp).coerceAtLeast(100.dp)
+
+        val cardWPx = with(density) { cardW.toPx() }
+        val cardHPx = with(density) { cardH.toPx() }
+        val gapPx = with(density) { gap.toPx() }
+        val sidePadPx = with(density) { sidePad.toPx() }
+        val rowGapPx = with(density) { rowGap.toPx() }
+        val topRowPx = rowGapPx + cardHPx
+        val tableauYPx = rowGapPx * 2 + cardHPx
+
+        fun columnAt(x: Float): Int = ((x - sidePadPx) / (cardWPx + gapPx)).toInt().coerceIn(0, 6)
+
+        /** Pile index + card index under a board-local point, or null. */
+        fun sourceAt(x: Float, y: Float): Pair<Selection, List<Card>>? {
+            val st = controller.state
+            if (y < topRowPx) {
+                return when (columnAt(x)) {
+                    1 -> st.waste.lastOrNull()?.let { Selection.Waste to listOf(it) }
+                    in 3..6 -> {
+                        val f = columnAt(x) - 3
+                        st.foundations[f].lastOrNull()?.let { Selection.Foundation(f) to listOf(it) }
+                    }
+                    else -> null
+                }
+            }
+            val pile = columnAt(x)
+            val pileCards = st.tableau[pile]
+            if (pileCards.isEmpty()) return null
+            val offs = pileOffsets(pileCards, cardH, tableauH)
+            var index = 0
+            for (i in offs.indices) {
+                val top = with(density) { offs[i].toPx() }
+                if (y - tableauYPx >= top) index = i else break
+            }
+            if (y - tableauYPx < 0f) return null
+            val card = pileCards[index]
+            if (!card.faceUp) return null
+            if (!Klondike.validSequenceFrom(pileCards, index)) return null
+            return Selection.Tableau(pile, index) to pileCards.subList(index, pileCards.size).toList()
+        }
+
+        /** Where a release at (x, y) should land: a tableau column or a foundation. */
+        fun targetAt(x: Float, y: Float): Int {
+            if (y < tableauYPx - cardHPx * 0.5f) {
+                val c = columnAt(x)
+                return if (c in 3..6) 100 + (c - 3) else -1 // 100+f = foundation f
+            }
+            return columnAt(x)
+        }
+
+        val destinations = controller.legalDestinations()
 
         Column(Modifier.fillMaxSize()) {
             Header(controller)
-            Spacer(Modifier.height(topGap))
-
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = sidePad),
-                horizontalArrangement = Arrangement.spacedBy(gap)
+            Spacer(Modifier.height(rowGap))
+            Box(
+                Modifier.fillMaxWidth().weight(1f)
+                    .pointerInput(cardW, cardH, tableauH) {
+                        detectDragGestures(
+                            onDragStart = { pos ->
+                                val src = sourceAt(pos.x, pos.y)
+                                if (src != null) {
+                                    drag = DragState(src.first, src.second, pos.x, pos.y)
+                                }
+                            },
+                            onDrag = { change, _ ->
+                                val d = drag
+                                if (d != null) {
+                                    change.consume()
+                                    drag = d.copy(x = change.position.x, y = change.position.y)
+                                }
+                            },
+                            onDragEnd = {
+                                val d = drag
+                                if (d != null) {
+                                    val t = targetAt(d.x, d.y)
+                                    if (t >= 100) {
+                                        controller.dropOnFoundation(d.source, t - 100)
+                                    } else if (t in 0..6) {
+                                        controller.dropOnPile(d.source, t)
+                                    }
+                                    controller.selection = null
+                                }
+                                drag = null
+                            },
+                            onDragCancel = { drag = null }
+                        )
+                    }
             ) {
-                StockSlot(controller, cardW, cardH)
-                WasteSlot(controller, cardW, cardH)
-                Spacer(Modifier.width(cardW))
-                for (f in 0 until 4) {
-                    FoundationSlot(controller, f, cardW, cardH)
+                Column(Modifier.fillMaxSize()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = sidePad),
+                        horizontalArrangement = Arrangement.spacedBy(gap)
+                    ) {
+                        StockSlot(controller, cardW, cardH)
+                        WasteSlot(controller, cardW, cardH)
+                        Spacer(Modifier.width(cardW))
+                        for (f in 0 until 4) {
+                            FoundationSlot(controller, f, cardW, cardH, (100 + f) in destinations)
+                        }
+                    }
+
+                    Spacer(Modifier.height(rowGap))
+
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = sidePad).height(tableauH),
+                        horizontalArrangement = Arrangement.spacedBy(gap)
+                    ) {
+                        val hintMove = controller.hint
+                        val st = controller.state
+                        for (p in 0 until 7) {
+                            TableauColumn(
+                                controller = controller,
+                                pileIndex = p,
+                                pile = st.tableau[p],
+                                cardW = cardW,
+                                cardH = cardH,
+                                available = tableauH,
+                                selected = controller.selection,
+                                hintMove = hintMove,
+                                dragging = drag?.source,
+                                isDestination = p in destinations
+                            )
+                        }
+                    }
                 }
-            }
 
-            Spacer(Modifier.height(topGap))
-
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = sidePad).height(tableauH),
-                horizontalArrangement = Arrangement.spacedBy(gap)
-            ) {
-                val hintMove = controller.hint
-                val st = controller.state
-                for (p in 0 until 7) {
-                    TableauColumn(
-                        controller = controller,
-                        pileIndex = p,
-                        pile = st.tableau[p],
-                        cardW = cardW,
-                        cardH = cardH,
-                        available = tableauH,
-                        selected = controller.selection,
-                        hintMove = hintMove
-                    )
+                // The card(s) under the finger.
+                val d = drag
+                if (d != null) {
+                    val gx = d.x - cardWPx * 0.35f
+                    val gy = d.y - cardHPx * 0.28f
+                    d.cards.forEachIndexed { i, card ->
+                        PlayingCard(
+                            card = card,
+                            width = cardW,
+                            height = cardH,
+                            modifier = Modifier.offset {
+                                IntOffset(
+                                    gx.toInt(),
+                                    (gy + i * cardHPx * 0.30f).toInt()
+                                )
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -164,15 +290,16 @@ fun SolitaireScreen(controller: GameController) {
 private fun Header(controller: GameController) {
     var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().background(FeltDark).padding(start = 12.dp, end = 4.dp),
+        Modifier.fillMaxWidth().background(FeltDark).padding(start = 10.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text("Solitaire", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color.White)
+            Text("Solitaire", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
             Text(
-                controller.hintText ?: subtitle(controller),
+                controller.flash ?: controller.hintText ?: subtitle(controller),
                 fontSize = 10.sp,
                 color = when {
+                    controller.flash != null -> Color(0xFFFFCC80)
                     controller.hintText != null -> Gold
                     controller.dealVerdict == DealVerdict.UNWINNABLE -> Color(0xFFFF8A80)
                     else -> Color(0xFFB9E3C8)
@@ -180,18 +307,18 @@ private fun Header(controller: GameController) {
                 maxLines = 1
             )
         }
-        IconButton(onClick = { controller.undo() }, enabled = controller.canUndo, modifier = Modifier.size(40.dp)) {
+        IconButton(onClick = { controller.undo() }, enabled = controller.canUndo, modifier = Modifier.size(38.dp)) {
             Icon(
                 Icons.Default.Undo,
                 contentDescription = "Undo",
                 tint = if (controller.canUndo) Color.White else Color(0x66FFFFFF)
             )
         }
-        IconButton(onClick = { controller.showHint() }, modifier = Modifier.size(40.dp)) {
+        IconButton(onClick = { controller.showHint() }, modifier = Modifier.size(38.dp)) {
             Icon(Icons.Default.Lightbulb, contentDescription = "Hint", tint = Color.White)
         }
         Box {
-            IconButton(onClick = { menu = true }, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = { menu = true }, modifier = Modifier.size(38.dp)) {
                 Icon(Icons.Default.MoreVert, contentDescription = "Menu", tint = Color.White)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -251,8 +378,10 @@ private fun StockSlot(controller: GameController, w: Dp, h: Dp) {
     val waste = controller.state.waste
     Box(Modifier.width(w).height(h)) {
         if (stock.isNotEmpty()) {
-            CardBack(w, h, Modifier.noRipple { controller.tapStock() })
-            Badge("${stock.size}", Modifier.align(Alignment.BottomEnd))
+            Box(Modifier.fillMaxSize().noRipple { controller.tapStock() }) {
+                CardBack(w, h)
+                Badge("${stock.size}", Modifier.align(Alignment.BottomEnd))
+            }
         } else {
             EmptySlot(
                 w, h,
@@ -279,7 +408,8 @@ private fun WasteSlot(controller: GameController, w: Dp, h: Dp) {
                         card = card,
                         width = w,
                         height = h,
-                        modifier = Modifier.offset(x = dx).noRipple { controller.tapWaste() },
+                        modifier = Modifier.offset(x = dx),
+                        onClick = { controller.tapWaste() },
                         selected = controller.selection is Selection.Waste,
                         hinted = controller.hint is Move.WasteToTableau ||
                             controller.hint is Move.WasteToFoundation
@@ -298,7 +428,7 @@ private fun WasteSlot(controller: GameController, w: Dp, h: Dp) {
 }
 
 @Composable
-private fun FoundationSlot(controller: GameController, index: Int, w: Dp, h: Dp) {
+private fun FoundationSlot(controller: GameController, index: Int, w: Dp, h: Dp, isDestination: Boolean) {
     val pile = controller.state.foundations[index]
     val hinted = when (val m = controller.hint) {
         is Move.TableauToFoundation -> m.foundation == index
@@ -307,7 +437,7 @@ private fun FoundationSlot(controller: GameController, index: Int, w: Dp, h: Dp)
     }
     Box(Modifier.width(w).height(h)) {
         if (pile.isEmpty()) {
-            EmptySlot(w, h, label = "A", highlighted = hinted) { controller.tapFoundation(index) }
+            EmptySlot(w, h, label = "A", highlighted = hinted || isDestination) { controller.tapFoundation(index) }
         } else {
             PlayingCard(
                 card = pile.last(),
@@ -316,7 +446,7 @@ private fun FoundationSlot(controller: GameController, index: Int, w: Dp, h: Dp)
                 modifier = Modifier.noRipple { controller.tapFoundation(index) },
                 selected = controller.selection is Selection.Foundation &&
                     (controller.selection as Selection.Foundation).pile == index,
-                hinted = hinted
+                hinted = hinted || isDestination
             )
         }
     }
@@ -331,7 +461,9 @@ private fun TableauColumn(
     cardH: Dp,
     available: Dp,
     selected: Selection?,
-    hintMove: Move?
+    hintMove: Move?,
+    dragging: Selection?,
+    isDestination: Boolean
 ) {
     val offsets = pileOffsets(pile, cardH, available)
     val destHint = when (hintMove) {
@@ -353,7 +485,7 @@ private fun TableauColumn(
             .noRipple { controller.tapPile(pileIndex) }
     ) {
         if (pile.isEmpty()) {
-            EmptySlot(cardW, cardH, label = "K", highlighted = destHint) {
+            EmptySlot(cardW, cardH, label = "K", highlighted = destHint || isDestination) {
                 controller.tapPile(pileIndex)
             }
         } else {
@@ -361,23 +493,28 @@ private fun TableauColumn(
                 val isSel = selected is Selection.Tableau &&
                     selected.pile == pileIndex && i >= selected.index
                 val isHint = sourceHintRange != null && i in sourceHintRange
+                val isDragged = dragging is Selection.Tableau &&
+                    dragging.pile == pileIndex && i >= dragging.index
                 PlayingCard(
                     card = card,
                     width = cardW,
                     height = cardH,
-                    modifier = Modifier.offset(y = offsets[i]).noRipple { controller.tapCard(pileIndex, i) },
+                    modifier = Modifier
+                        .offset(y = offsets[i])
+                        .noRipple { controller.tapCard(pileIndex, i) },
                     selected = isSel,
-                    hinted = isHint
+                    hinted = isHint,
+                    dimmed = isDragged
                 )
             }
-            if (destHint) {
-                val dropY = if (offsets.isEmpty()) 0.dp else offsets.last() + cardH * 0.27f
+            if (destHint || isDestination) {
+                val dropY = if (offsets.isEmpty()) 0.dp else offsets.last() + cardH * 0.28f
                 Box(
                     Modifier
                         .offset(y = dropY)
                         .width(cardW)
                         .height(cardH)
-                        .border(2.dp, Gold, slotShape)
+                        .border(2.dp, if (destHint) Gold else Color(0xFFFFE082), slotShape)
                 )
             }
         }
@@ -446,6 +583,7 @@ private fun PlayingCard(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     hinted: Boolean = false,
+    dimmed: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
     val border = when {
@@ -455,7 +593,9 @@ private fun PlayingCard(
         else -> Color(0xFF7A7A7A)
     }
     val borderWidth = if (hinted || selected) 2.dp else 1.dp
-    var m = modifier.width(width).height(height).clip(slotShape)
+    var m = modifier.width(width).height(height)
+    if (dimmed) m = m.alpha(0.35f)
+    m = m.clip(slotShape)
     if (onClick != null) m = m.noRipple(onClick)
     Box(m.background(Color.White, slotShape).border(borderWidth, border, slotShape)) {
         if (!card.faceUp) {
@@ -469,10 +609,10 @@ private fun PlayingCard(
 @Composable
 private fun CardFace(card: Card, w: Dp, h: Dp) {
     val color = if (card.red) CardRed else CardBlack
-    val corner = (w.value * 0.26f).sp
-    val pip = (w.value * 0.44f).sp
+    val corner = (w.value * 0.27f).sp
+    val pip = (w.value * 0.46f).sp
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.align(Alignment.TopStart).padding(start = w * 0.07f, top = h * 0.04f)) {
+        Column(Modifier.align(Alignment.TopStart).padding(start = w * 0.07f, top = h * 0.03f)) {
             Text(card.rankLabel, color = color, fontSize = corner, fontWeight = FontWeight.Bold)
             Text(card.suit.symbol, color = color, fontSize = corner, lineHeight = corner * 0.9f)
         }
@@ -503,7 +643,7 @@ private fun BusyOverlay(text: String, onCancel: () -> Unit) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(color = Gold)
             Spacer(Modifier.height(14.dp))
-            Text(text, color = Color.White, textAlign = TextAlign.Center, fontSize = 14.sp)
+            Text(text, color = Color.White, textAlign = TextAlign.Center, fontSize = 13.sp)
             Spacer(Modifier.height(6.dp))
             TextButton(onClick = onCancel) { Text("Cancel", color = Gold) }
         }
