@@ -289,6 +289,14 @@ object Klondike {
         }
     }
 
+    /** Every tableau pile that can receive the sequence starting at [cardIndex]. */
+    fun tableauDestinations(state: GameState, from: Int, cardIndex: Int): List<Int> =
+        legalMoves(state)
+            .filterIsInstance<Move.TableauToTableau>()
+            .filter { it.from == from && it.cardIndex == cardIndex }
+            .map { it.to }
+            .distinct()
+
     /** Legal moves worth suggesting as a hint, in no particular order. */
     fun hintCandidates(state: GameState): List<Move> {
         val moves = legalMoves(state)

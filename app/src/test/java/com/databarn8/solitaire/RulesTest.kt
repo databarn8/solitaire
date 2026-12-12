@@ -152,6 +152,25 @@ class RulesTest {
     }
 
     @Test
+    fun aCardCanHaveTwoTableauDestinations() {
+        // 5S fits on either red six: both piles must offer themselves.
+        val s = state(
+            listOf(
+                listOf(Card(5, Suit.SPADES, true)),
+                listOf(Card(6, Suit.HEARTS, true)),
+                listOf(Card(6, Suit.DIAMONDS, true))
+            )
+        )
+        assertEquals(listOf(1, 2), Klondike.tableauDestinations(s, 0, 0))
+        // And a card with one home reports exactly one.
+        val one = state(listOf(listOf(Card(5, Suit.SPADES, true)), listOf(Card(6, Suit.HEARTS, true))))
+        assertEquals(listOf(1), Klondike.tableauDestinations(one, 0, 0))
+        // A card that fits nowhere reports none.
+        val none = state(listOf(listOf(Card(5, Suit.SPADES, true)), listOf(Card(6, Suit.SPADES, true))))
+        assertEquals(emptyList<Int>(), Klondike.tableauDestinations(none, 0, 0))
+    }
+
+    @Test
     fun undoStackOrderIsPreservedByPureStates() {
         var s = Klondike.newGame(42L, 3)
         val seen = mutableListOf(s)

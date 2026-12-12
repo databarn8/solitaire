@@ -250,7 +250,7 @@ class GameController(
                 applyMove(Move.TableauToFoundation(pile, foundation))
                 return
             }
-            val places = (0 until 7).filter { it != pile && moveToPile(me, it) != null }
+            val places = Klondike.tableauDestinations(state, pile, index)
             if (places.size == 1) {
                 applyMove(moveToPile(me, places[0])!!)
                 return
@@ -276,7 +276,7 @@ class GameController(
             applyMove(Move.WasteToFoundation(foundation))
             return
         }
-        val places = (0 until 7).filter { moveToPile(Selection.Waste, it) != null }
+        val places = (0 until 7).filter { Klondike.canPlaceOnTableau(top, state.tableau[it]) }
         if (places.size == 1) {
             applyMove(Move.WasteToTableau(places[0]))
             return
@@ -343,7 +343,22 @@ class GameController(
     fun legalDestinations(): Set<Int> {
         val sel = selection ?: return emptySet()
         val out = HashSet<Int>(8)
-        for (p in 0 until 7) if (moveToPile(sel, p) != null) out.add(p)
+        when (sel) {
+            is Selection.Tableau ->
+                out.addAll(Klondike.tableauDestinations(state, sel.pile, sel.index))
+            is Selection.Waste -> {
+                val top = state.waste.lastOrNull()
+                if (top != null) {
+                    for (p in 0 until 7) if (Klondike.canPlaceOnTableau(top, state.tableau[p])) out.add(p)
+                }
+            }
+            is Selection.Foundation -> {
+                val top = state.foundations[sel.pile].lastOrNull()
+                if (top != null) {
+                    for (p in 0 until 7) if (Klondike.canPlaceOnTableau(top, state.tableau[p])) out.add(p)
+                }
+            }
+        }
         val top = when (sel) {
             is Selection.Tableau ->
                 if (sel.index == state.tableau[sel.pile].lastIndex) state.tableau[sel.pile].lastOrNull() else null

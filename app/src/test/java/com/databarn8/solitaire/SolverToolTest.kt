@@ -94,6 +94,29 @@ class SolverToolTest {
         println("=== WON $wins  LOST $lost  UNKNOWN $unknown  (win rate ${100.0 * wins / n}%)")
     }
 
+    /** Finds a seed whose opening deal has a card with two or more destinations. */
+    @Test
+    fun findTwoDestinationSeed() {
+        if (System.getenv("GEN_PROBE") == null) return
+        val seeds = File("src/main/assets/winnable_seeds.txt").readLines()
+            .mapNotNull { it.trim().toLongOrNull() }
+        for (seed in seeds) {
+            val st = Klondike.newGame(seed, 3)
+            for (p in 0 until 7) {
+                val pile = st.tableau[p]
+                if (pile.isEmpty()) continue
+                val idx = pile.lastIndex
+                if (!pile[idx].faceUp) continue
+                val dests = Klondike.tableauDestinations(st, p, idx)
+                if (dests.size >= 2) {
+                    println("SEED $seed pile $p card ${pile[idx].label} -> $dests")
+                    return
+                }
+            }
+        }
+        println("SEED none found")
+    }
+
     /** Generates app/src/main/assets/winnable_seeds.txt. Run with GEN_SEEDS=1. */
     @Test
     fun generateWinnableSeeds() {

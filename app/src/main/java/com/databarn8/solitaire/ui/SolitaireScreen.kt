@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -58,6 +59,7 @@ import com.databarn8.solitaire.game.Klondike
 import com.databarn8.solitaire.game.Move
 
 private val slotShape = RoundedCornerShape(6.dp)
+private val AcceptGreen = Color(0xFF00E676)
 
 @Composable
 private fun Modifier.noRipple(onClick: () -> Unit): Modifier = this.clickable(
@@ -96,20 +98,32 @@ fun SolitaireScreen(controller: GameController) {
         val topRowPx = rowGapPx + cardHPx
         val tableauYPx = rowGapPx * 2 + cardHPx
 
-        fun columnAt(x: Float): Int = ((x - sidePadPx) / (cardWPx + gapPx)).toInt().coerceIn(0, 6)
+        // Top row, left to right: 4 foundations, a gap, the waste fan, the stock.
+        val colStep = cardWPx + gapPx
+        val wasteLeft = sidePadPx + 4 * colStep + 0.6f * cardWPx + gapPx
+        val stockLeft = wasteLeft + 1.4f * cardWPx + gapPx
+
+        fun columnAt(x: Float): Int = ((x - sidePadPx) / colStep).toInt().coerceIn(0, 6)
+
+        fun foundationAt(x: Float): Int? {
+            for (i in 0 until 4) {
+                val left = sidePadPx + i * colStep
+                if (x >= left - gapPx / 2 && x <= left + cardWPx + gapPx / 2) return i
+            }
+            return null
+        }
 
         /** Pile index + card index under a board-local point, or null. */
         fun sourceAt(x: Float, y: Float): Pair<Selection, List<Card>>? {
             val st = controller.state
             if (y < topRowPx) {
-                return when (columnAt(x)) {
-                    1 -> st.waste.lastOrNull()?.let { Selection.Waste to listOf(it) }
-                    in 3..6 -> {
-                        val f = columnAt(x) - 3
-                        st.foundations[f].lastOrNull()?.let { Selection.Foundation(f) to listOf(it) }
-                    }
-                    else -> null
+                foundationAt(x)?.let { f ->
+                    return st.foundations[f].lastOrNull()?.let { Selection.Foundation(f) to listOf(it) }
                 }
+                if (x >= wasteLeft && x < stockLeft) {
+                    return st.waste.lastOrNull()?.let { Selection.Waste to listOf(it) }
+                }
+                return null
             }
             val pile = columnAt(x)
             val pileCards = st.tableau[pile]
@@ -130,8 +144,7 @@ fun SolitaireScreen(controller: GameController) {
         /** Where a release at (x, y) should land: a tableau column or a foundation. */
         fun targetAt(x: Float, y: Float): Int {
             if (y < tableauYPx - cardHPx * 0.5f) {
-                val c = columnAt(x)
-                return if (c in 3..6) 100 + (c - 3) else -1 // 100+f = foundation f
+                return foundationAt(x)?.let { 100 + it } ?: -1
             }
             return columnAt(x)
         }
@@ -180,12 +193,12 @@ fun SolitaireScreen(controller: GameController) {
                         Modifier.fillMaxWidth().padding(horizontal = sidePad),
                         horizontalArrangement = Arrangement.spacedBy(gap)
                     ) {
-                        StockSlot(controller, cardW, cardH)
-                        WasteSlot(controller, cardW, cardH)
-                        Spacer(Modifier.width(cardW))
                         for (f in 0 until 4) {
                             FoundationSlot(controller, f, cardW, cardH, (100 + f) in destinations)
                         }
+                        Spacer(Modifier.width(cardW * 0.6f))
+                        WasteSlot(controller, cardW, cardH)
+                        StockSlot(controller, cardW, cardH)
                     }
 
                     Spacer(Modifier.height(rowGap))
@@ -396,32 +409,28 @@ private fun StockSlot(controller: GameController, w: Dp, h: Dp) {
 @Composable
 private fun WasteSlot(controller: GameController, w: Dp, h: Dp) {
     val waste = controller.state.waste
-    Box(Modifier.width(w).height(h)) {
+    // Wider than one card so the fan can spread towards the foundations.
+    Box(Modifier.width(w * 1.4f).height(h)) {
         if (waste.isEmpty()) {
-            EmptySlot(w, h, label = "", highlighted = false, onClick = { })
+            // Keep the empty slot next to the stock, where the first card will land.
+            Box(Modifier.align(Alignment.CenterEnd)) {
+                EmptySlot(w, h, label = "", highlighted = false, onClick = { })
+            }
         } else {
             val show = waste.takeLast(3)
             show.forEachIndexed { i, card ->
                 val dx = w * 0.20f * i
-                if (i == show.lastIndex) {
-                    PlayingCard(
-                        card = card,
-                        width = w,
-                        height = h,
-                        modifier = Modifier.offset(x = dx),
-                        onClick = { controller.tapWaste() },
-                        selected = controller.selection is Selection.Waste,
-                        hinted = controller.hint is Move.WasteToTableau ||
-                            controller.hint is Move.WasteToFoundation
-                    )
-                } else {
-                    PlayingCard(
-                        card = card,
-                        width = w,
-                        height = h,
-                        modifier = Modifier.offset(x = dx)
-                    )
-                }
+                val top = i == show.lastIndex
+                PlayingCard(
+                    card = card,
+                    width = w,
+                    height = h,
+                    modifier = Modifier.offset(x = dx),
+                    selected = top && controller.selection is Selection.Waste,
+                    hinted = top && (controller.hint is Move.WasteToTableau ||
+                        controller.hint is Move.WasteToFoundation),
+                    onClick = if (top) ({ controller.tapWaste() }) else null
+                )
             }
         }
     }
@@ -437,20 +446,26 @@ private fun FoundationSlot(controller: GameController, index: Int, w: Dp, h: Dp,
     }
     Box(Modifier.width(w).height(h)) {
         if (pile.isEmpty()) {
-            EmptySlot(w, h, label = "A", highlighted = hinted || isDestination) { controller.tapFoundation(index) }
+            EmptySlot(w, h, label = "A", highlighted = false) { controller.tapFoundation(index) }
         } else {
             PlayingCard(
                 card = pile.last(),
                 width = w,
                 height = h,
-                modifier = Modifier.noRipple { controller.tapFoundation(index) },
+                modifier = Modifier,
                 selected = controller.selection is Selection.Foundation &&
                     (controller.selection as Selection.Foundation).pile == index,
-                hinted = hinted || isDestination
+                hinted = hinted,
+                onClick = { controller.tapFoundation(index) }
             )
+        }
+        if (destinationsHint(hinted, isDestination)) {
+            DropTarget(w, h, if (hinted) Gold else AcceptGreen)
         }
     }
 }
+
+private fun destinationsHint(hinted: Boolean, isDestination: Boolean) = hinted || isDestination
 
 @Composable
 private fun TableauColumn(
@@ -485,7 +500,7 @@ private fun TableauColumn(
             .noRipple { controller.tapPile(pileIndex) }
     ) {
         if (pile.isEmpty()) {
-            EmptySlot(cardW, cardH, label = "K", highlighted = destHint || isDestination) {
+            EmptySlot(cardW, cardH, label = "K", highlighted = false) {
                 controller.tapPile(pileIndex)
             }
         } else {
@@ -499,24 +514,22 @@ private fun TableauColumn(
                     card = card,
                     width = cardW,
                     height = cardH,
-                    modifier = Modifier
-                        .offset(y = offsets[i])
-                        .noRipple { controller.tapCard(pileIndex, i) },
+                    modifier = Modifier.offset(y = offsets[i]),
                     selected = isSel,
                     hinted = isHint,
-                    dimmed = isDragged
+                    dimmed = isDragged,
+                    onClick = { controller.tapCard(pileIndex, i) }
                 )
             }
-            if (destHint || isDestination) {
-                val dropY = if (offsets.isEmpty()) 0.dp else offsets.last() + cardH * 0.28f
-                Box(
-                    Modifier
-                        .offset(y = dropY)
-                        .width(cardW)
-                        .height(cardH)
-                        .border(2.dp, if (destHint) Gold else Color(0xFFFFE082), slotShape)
-                )
-            }
+        }
+        // The receiving position: gold for a hint, green for the current selection.
+        if (destHint || isDestination) {
+            val dropY = if (offsets.isEmpty()) 0.dp else offsets.last() + cardH * 0.28f
+            DropTarget(
+                cardW, cardH,
+                if (destHint) Gold else AcceptGreen,
+                Modifier.offset(y = dropY)
+            )
         }
     }
 }
@@ -538,6 +551,16 @@ private fun pileOffsets(pile: List<Card>, cardH: Dp, available: Dp): List<Dp> {
 }
 
 // ----------------------------------------------------------------- cards
+
+/** Bright translucent marker over a pile that will accept the selected card. */
+@Composable
+private fun DropTarget(w: Dp, h: Dp, color: Color, modifier: Modifier = Modifier) {
+    Box(
+        modifier.width(w).height(h).clip(slotShape)
+            .background(color.copy(alpha = 0.30f))
+            .border(3.dp, color, slotShape)
+    )
+}
 
 @Composable
 private fun EmptySlot(
@@ -564,8 +587,10 @@ private fun EmptySlot(
 @Composable
 private fun CardBack(w: Dp, h: Dp, modifier: Modifier = Modifier) {
     Box(
-        modifier.width(w).height(h).clip(slotShape)
-            .background(Brush.verticalGradient(listOf(Color(0xFF1E3A8A), Color(0xFF1E40AF))))
+        modifier.width(w).height(h)
+            .shadow(2.dp, slotShape, clip = false)
+            .clip(slotShape)
+            .background(Brush.verticalGradient(listOf(Color(0xFF25439B), Color(0xFF15295F))))
             .border(1.dp, Color(0xFF0B1740), slotShape)
     ) {
         Box(
@@ -590,16 +615,26 @@ private fun PlayingCard(
         hinted -> Gold
         selected -> Color(0xFFFFD54F)
         !card.faceUp -> Color(0xFF0B1740)
-        else -> Color(0xFF7A7A7A)
+        else -> Color(0xFF8E8E8E)
     }
     val borderWidth = if (hinted || selected) 2.dp else 1.dp
     var m = modifier.width(width).height(height)
+        .shadow(if (selected || hinted) 7.dp else 2.dp, slotShape, clip = false)
     if (dimmed) m = m.alpha(0.35f)
     m = m.clip(slotShape)
     if (onClick != null) m = m.noRipple(onClick)
-    Box(m.background(Color.White, slotShape).border(borderWidth, border, slotShape)) {
+    Box(
+        m.background(
+            if (card.faceUp) Brush.verticalGradient(listOf(Color.White, Color(0xFFEDEDED)))
+            else Brush.verticalGradient(listOf(Color(0xFF25439B), Color(0xFF15295F))),
+            slotShape
+        ).border(borderWidth, border, slotShape)
+    ) {
         if (!card.faceUp) {
-            CardBack(width, height, Modifier.fillMaxSize())
+            Box(
+                Modifier.padding(width * 0.10f).fillMaxSize().clip(slotShape)
+                    .border(1.dp, Color(0x6660A5FA), slotShape)
+            )
         } else {
             CardFace(card, width, height)
         }
