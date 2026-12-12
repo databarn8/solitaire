@@ -289,6 +289,26 @@ object Klondike {
         }
     }
 
+    /**
+     * True when sending [card] to a foundation can never cost anything.
+     *
+     * An ace always has a foundation of its own suit, and a two can only ever hold
+     * an ace, which never needs the tableau — so ranks 1 and 2 are always safe.
+     * From three up, a card could still be needed to hold an opposite-colour card
+     * of the rank below, so both of those foundations must already be there.
+     */
+    fun isSafeForFoundation(state: GameState, card: Card): Boolean {
+        val r = card.rank
+        if (r <= 2) return true
+        var redTop = 0
+        var blackTop = 0
+        for (pile in state.foundations) {
+            val top = pile.lastOrNull() ?: continue
+            if (top.red) redTop = maxOf(redTop, top.rank) else blackTop = maxOf(blackTop, top.rank)
+        }
+        return if (card.red) blackTop >= r - 1 else redTop >= r - 1
+    }
+
     /** Every tableau pile that can receive the sequence starting at [cardIndex]. */
     fun tableauDestinations(state: GameState, from: Int, cardIndex: Int): List<Int> =
         legalMoves(state)

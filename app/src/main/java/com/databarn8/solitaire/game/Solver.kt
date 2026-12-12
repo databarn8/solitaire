@@ -126,14 +126,14 @@ object Solver {
     private fun safeFoundationMove(state: GameState): Move? {
         // Waste first: the waste top is the cheapest card to commit.
         state.waste.lastOrNull()?.let { card ->
-            if (isSafeToFoundation(state, card)) {
+            if (Klondike.isSafeForFoundation(state, card)) {
                 foundationIndexFor(state, card)?.let { return Move.WasteToFoundation(it) }
             }
         }
         for (p in state.tableau.indices) {
             val card = state.tableau[p].lastOrNull() ?: continue
             if (!card.faceUp) continue
-            if (!isSafeToFoundation(state, card)) continue
+            if (!Klondike.isSafeForFoundation(state, card)) continue
             val f = foundationIndexFor(state, card) ?: continue
             return Move.TableauToFoundation(p, f)
         }
@@ -145,18 +145,6 @@ object Solver {
             if (Klondike.canPlaceOnFoundation(card, state.foundations[f])) return f
         }
         return null
-    }
-
-    private fun isSafeToFoundation(state: GameState, card: Card): Boolean {
-        val r = card.rank
-        if (r <= 1) return true
-        var redTop = 0
-        var blackTop = 0
-        for (f in state.foundations.indices) {
-            val top = state.foundations[f].lastOrNull() ?: continue
-            if (top.red) redTop = maxOf(redTop, top.rank) else blackTop = maxOf(blackTop, top.rank)
-        }
-        return if (card.red) blackTop >= r - 1 else redTop >= r - 1
     }
 
     private fun orderedMoves(state: GameState, rnd: kotlin.random.Random?): List<Move> {

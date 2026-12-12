@@ -171,6 +171,31 @@ class RulesTest {
     }
 
     @Test
+    fun anAceAndThenATwoAreAlwaysSafeToSendHome() {
+        // The reported bug: A♥ on a foundation, 2♥ on the tableau, and the two
+        // refused to go up because no black ace was out yet.
+        val hearts = listOf(Card(1, Suit.HEARTS, true))
+        val s = state(List(7) { emptyList() }, foundations = listOf(hearts, emptyList(), emptyList(), emptyList()))
+        assertTrue(Klondike.canPlaceOnFoundation(Card(2, Suit.HEARTS, true), hearts))
+        assertTrue(Klondike.isSafeForFoundation(s, Card(2, Suit.HEARTS, true)))
+        assertTrue(Klondike.isSafeForFoundation(s, Card(1, Suit.CLUBS, true)))
+
+        // A three is only safe once both opposite-colour foundations are at least 2.
+        val threeOfHearts = Card(3, Suit.HEARTS, true)
+        assertFalse("no black twos yet", Klondike.isSafeForFoundation(s, threeOfHearts))
+        val withBlacks = state(
+            List(7) { emptyList() },
+            foundations = listOf(
+                hearts,
+                listOf(Card(1, Suit.CLUBS, true), Card(2, Suit.CLUBS, true)),
+                listOf(Card(1, Suit.SPADES, true), Card(2, Suit.SPADES, true)),
+                emptyList()
+            )
+        )
+        assertTrue("both black twos up", Klondike.isSafeForFoundation(withBlacks, threeOfHearts))
+    }
+
+    @Test
     fun undoStackOrderIsPreservedByPureStates() {
         var s = Klondike.newGame(42L, 3)
         val seen = mutableListOf(s)

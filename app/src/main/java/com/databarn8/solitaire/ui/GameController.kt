@@ -246,11 +246,12 @@ class GameController(
         if (index == cards.lastIndex) {
             val me = Selection.Tableau(pile, index)
             val foundation = foundationFor(card)
-            if (foundation != null && isSafeForFoundation(card)) {
+            val places = Klondike.tableauDestinations(state, pile, index)
+            // Send it home when that is free of risk, or when home is the only home.
+            if (foundation != null && (Klondike.isSafeForFoundation(state, card) || places.isEmpty())) {
                 applyMove(Move.TableauToFoundation(pile, foundation))
                 return
             }
-            val places = Klondike.tableauDestinations(state, pile, index)
             if (places.size == 1) {
                 applyMove(moveToPile(me, places[0])!!)
                 return
@@ -272,11 +273,11 @@ class GameController(
             return
         }
         val foundation = foundationFor(top)
-        if (foundation != null && isSafeForFoundation(top)) {
+        val places = (0 until 7).filter { Klondike.canPlaceOnTableau(top, state.tableau[it]) }
+        if (foundation != null && (Klondike.isSafeForFoundation(state, top) || places.isEmpty())) {
             applyMove(Move.WasteToFoundation(foundation))
             return
         }
-        val places = (0 until 7).filter { Klondike.canPlaceOnTableau(top, state.tableau[it]) }
         if (places.size == 1) {
             applyMove(Move.WasteToTableau(places[0]))
             return
@@ -378,23 +379,6 @@ class GameController(
             if (Klondike.canPlaceOnFoundation(card, state.foundations[f])) return f
         }
         return null
-    }
-
-    /**
-     * The same rule the solver uses: a card is safe to send home when both
-     * opposite-colour foundations already hold the rank below it, so no card that
-     * could still need it is outstanding.
-     */
-    private fun isSafeForFoundation(card: Card): Boolean {
-        val r = card.rank
-        if (r <= 1) return true
-        var redTop = 0
-        var blackTop = 0
-        for (pile in state.foundations) {
-            val top = pile.lastOrNull() ?: continue
-            if (top.red) redTop = maxOf(redTop, top.rank) else blackTop = maxOf(blackTop, top.rank)
-        }
-        return if (card.red) blackTop >= r - 1 else redTop >= r - 1
     }
 
     private fun moveToPile(sel: Selection, pile: Int): Move? = when (sel) {

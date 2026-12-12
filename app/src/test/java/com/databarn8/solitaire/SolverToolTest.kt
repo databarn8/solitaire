@@ -117,6 +117,31 @@ class SolverToolTest {
         println("SEED none found")
     }
 
+    /** Finds a seed whose opening deal shows an ace and the matching two. */
+    @Test
+    fun findAceTwoSeed() {
+        if (System.getenv("GEN_PROBE2") == null) return
+        val seeds = File("src/main/assets/winnable_seeds.txt").readLines()
+            .mapNotNull { it.trim().toLongOrNull() }
+        for (seed in seeds) {
+            val st = Klondike.newGame(seed, 3)
+            val tops = (0 until 7).mapNotNull { p ->
+                st.tableau[p].lastOrNull()?.let { if (it.faceUp) p to it else null }
+            }
+            for ((ap, ac) in tops) {
+                if (ac.rank != 1) continue
+                for ((bp, bc) in tops) {
+                    if (bp == ap) continue
+                    if (bc.rank == 2 && bc.suit == ac.suit) {
+                        println("SEED $seed ace ${ac.label} pile $ap / two ${bc.label} pile $bp")
+                        return
+                    }
+                }
+            }
+        }
+        println("SEED none")
+    }
+
     /** Generates app/src/main/assets/winnable_seeds.txt. Run with GEN_SEEDS=1. */
     @Test
     fun generateWinnableSeeds() {
