@@ -286,6 +286,7 @@ class GameController(
             val me = Selection.Tableau(pile, index)
             val foundation = foundationFor(card)
             val places = Klondike.tableauDestinations(state, pile, index)
+                .filter { Klondike.isProductiveMove(state, Move.TableauToTableau(pile, index, it)) }
             // Send it home when that is free of risk, or when home is the only home.
             if (foundation != null && (Klondike.isSafeForFoundation(state, card) || places.isEmpty())) {
                 applyMove(Move.TableauToFoundation(pile, foundation))

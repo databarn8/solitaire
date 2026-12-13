@@ -224,6 +224,48 @@ class RulesTest {
     }
 
     @Test
+    fun aQueenSwapBetweenKingsIsNeverAHint() {
+        // K♠ + Q♥ next to a bare K♣: the Q♥ can legally hop across, but that only
+        // renames two piles, so it must not be offered.
+        val s = state(
+            listOf(
+                listOf(Card(13, Suit.SPADES, true), Card(12, Suit.HEARTS, true)),
+                listOf(Card(13, Suit.CLUBS, true))
+            ),
+            stock = listOf(Card(2, Suit.CLUBS, false))
+        )
+        assertEquals(listOf(1), Klondike.tableauDestinations(s, 0, 1))
+        assertFalse(Klondike.isProductiveMove(s, Move.TableauToTableau(0, 1, 1)))
+        val candidates = Klondike.hintCandidates(s)
+        assertFalse("swap offered as a hint", candidates.contains(Move.TableauToTableau(0, 1, 1)))
+        assertTrue("a draw is the sensible hint", candidates.contains(Move.Draw))
+    }
+
+    @Test
+    fun aMoveThatTurnsACardOverIsStillAHint() {
+        val s = state(
+            listOf(
+                listOf(Card(4, Suit.CLUBS, false), Card(3, Suit.HEARTS, true)),
+                listOf(Card(4, Suit.SPADES, true))
+            )
+        )
+        assertTrue(Klondike.isProductiveMove(s, Move.TableauToTableau(0, 1, 1)))
+        assertTrue(Klondike.hintCandidates(s).contains(Move.TableauToTableau(0, 1, 1)))
+    }
+
+    @Test
+    fun freeingAColumnCountsAsProductive() {
+        val s = state(
+            listOf(
+                listOf(Card(13, Suit.SPADES, true), Card(12, Suit.HEARTS, true)),
+                listOf(Card(13, Suit.CLUBS, true))
+            )
+        )
+        // Moving the whole K♠+Q♥ pile onto K♣ empties a column, so it is useful.
+        assertTrue(Klondike.isProductiveMove(s, Move.TableauToTableau(0, 0, 1)))
+    }
+
+    @Test
     fun undoStackOrderIsPreservedByPureStates() {
         var s = Klondike.newGame(42L, 3)
         val seen = mutableListOf(s)

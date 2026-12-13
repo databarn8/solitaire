@@ -317,18 +317,37 @@ object Klondike {
             .map { it.to }
             .distinct()
 
+    /**
+     * A move that actually changes the position: it turns a face-down card over,
+     * frees a column, fills a foundation, or advances the waste.
+     *
+     * Moving a Queen from one King onto another King is legal but pointless — it
+     * only swaps two piles that behave the same, so it must never be offered.
+     */
+    fun isProductiveMove(state: GameState, move: Move): Boolean = when (move) {
+        is Move.TableauToTableau -> {
+            val pile = state.tableau[move.from]
+            val reveals = move.cardIndex > 0 && !pile[move.cardIndex - 1].faceUp
+            // Whole-pile moves only matter when they free the column.
+            val freesColumn = move.cardIndex == 0 && state.tableau[move.to].isNotEmpty()
+            reveals || freesColumn
+        }
+        else -> true
+    }
+
     /** Legal moves worth suggesting as a hint, in no particular order. */
     fun hintCandidates(state: GameState): List<Move> {
         val moves = legalMoves(state)
         if (moves.isEmpty()) return emptyList()
-        val nonDraw = moves.filter { it !is Move.Draw && it !is Move.FoundationToTableau }
-        val pool = when {
-            nonDraw.isNotEmpty() -> nonDraw
-            moves.any { it !is Move.FoundationToTableau } ->
-                moves.filter { it !is Move.FoundationToTableau }
-            else -> moves
+        val useful = moves.filter {
+            it !is Move.Draw && it !is Move.FoundationToTableau && isProductiveMove(state, it)
         }
-        return pool
+        if (useful.isNotEmpty()) return useful
+        // Nothing useful to move: drawing is the only thing that can change the deal.
+        val draw = moves.firstOrNull { it is Move.Draw }
+        if (draw != null) return listOf(draw)
+        val backwards = moves.filter { it !is Move.FoundationToTableau }
+        return if (backwards.isNotEmpty()) backwards else moves
     }
 
     /** A random legal move. Repeated calls may return different moves by design. */
