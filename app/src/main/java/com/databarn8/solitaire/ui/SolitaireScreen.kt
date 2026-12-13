@@ -1,5 +1,6 @@
 package com.databarn8.solitaire.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,15 +23,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,8 +50,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -58,8 +65,10 @@ import com.databarn8.solitaire.game.Card
 import com.databarn8.solitaire.game.Klondike
 import com.databarn8.solitaire.game.Move
 
-private val slotShape = RoundedCornerShape(6.dp)
+private val slotShape = RoundedCornerShape(4.dp)
 private val AcceptGreen = Color(0xFF00E676)
+private val FoundationGold = Color(0xFFD8C25E)
+private val LabelGold = Color(0xFFF4DE8A)
 
 @Composable
 private fun Modifier.noRipple(onClick: () -> Unit): Modifier = this.clickable(
@@ -80,15 +89,24 @@ private data class DragState(
 fun SolitaireScreen(controller: GameController) {
     var drag by remember { mutableStateOf<DragState?>(null) }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Felt)) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        val sidePad = 2.dp
-        val gap = 2.dp
+        val wPx = with(density) { maxWidth.toPx() }
+        val hPx = with(density) { maxHeight.toPx() }
+        val felt = Brush.radialGradient(
+            colors = listOf(Color(0xFF0AA400), Color(0xFF077E00), Color(0xFF033A06)),
+            center = Offset(wPx * 0.5f, hPx * 0.34f),
+            radius = maxOf(wPx, hPx) * 0.62f
+        )
+
+        val sidePad = 1.dp
+        val gap = 1.dp
         val cardW = (maxWidth - sidePad * 2 - gap * 6) / 7
-        val cardH = cardW * 1.62f
-        val rowGap = 6.dp
-        val headerH = 44.dp
-        val tableauH = (maxHeight - headerH - cardH - rowGap * 2 - 4.dp).coerceAtLeast(100.dp)
+        val cardH = cardW * 1.45f
+        val rowGap = 5.dp
+        val statusH = 34.dp
+        val barH = 72.dp
+        val tableauH = (maxHeight - statusH - cardH - rowGap * 2 - barH - 6.dp).coerceAtLeast(90.dp)
 
         val cardWPx = with(density) { cardW.toPx() }
         val cardHPx = with(density) { cardH.toPx() }
@@ -113,7 +131,6 @@ fun SolitaireScreen(controller: GameController) {
             return null
         }
 
-        /** Pile index + card index under a board-local point, or null. */
         fun sourceAt(x: Float, y: Float): Pair<Selection, List<Card>>? {
             val st = controller.state
             if (y < topRowPx) {
@@ -141,7 +158,6 @@ fun SolitaireScreen(controller: GameController) {
             return Selection.Tableau(pile, index) to pileCards.subList(index, pileCards.size).toList()
         }
 
-        /** Where a release at (x, y) should land: a tableau column or a foundation. */
         fun targetAt(x: Float, y: Float): Int {
             if (y < tableauYPx - cardHPx * 0.5f) {
                 return foundationAt(x)?.let { 100 + it } ?: -1
@@ -151,9 +167,9 @@ fun SolitaireScreen(controller: GameController) {
 
         val destinations = controller.legalDestinations()
 
-        Column(Modifier.fillMaxSize()) {
-            Header(controller)
-            Spacer(Modifier.height(rowGap))
+        Column(Modifier.fillMaxSize().background(felt)) {
+            StatusBar(controller)
+
             Box(
                 Modifier.fillMaxWidth().weight(1f)
                     .pointerInput(cardW, cardH, tableauH) {
@@ -189,6 +205,7 @@ fun SolitaireScreen(controller: GameController) {
                     }
             ) {
                 Column(Modifier.fillMaxSize()) {
+                    Spacer(Modifier.height(rowGap))
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = sidePad),
                         horizontalArrangement = Arrangement.spacedBy(gap)
@@ -226,7 +243,6 @@ fun SolitaireScreen(controller: GameController) {
                     }
                 }
 
-                // The card(s) under the finger.
                 val d = drag
                 if (d != null) {
                     val gx = d.x - cardWPx * 0.35f
@@ -237,15 +253,14 @@ fun SolitaireScreen(controller: GameController) {
                             width = cardW,
                             height = cardH,
                             modifier = Modifier.offset {
-                                IntOffset(
-                                    gx.toInt(),
-                                    (gy + i * cardHPx * 0.30f).toInt()
-                                )
+                                IntOffset(gx.toInt(), (gy + i * cardHPx * 0.26f).toInt())
                             }
                         )
                     }
                 }
             }
+
+            BottomBar(controller)
         }
     }
 
@@ -257,7 +272,12 @@ fun SolitaireScreen(controller: GameController) {
         GameDialog.Won -> AlertDialog(
             onDismissRequest = { controller.dismissDialog() },
             title = { DialogTitle("You won!") },
-            text = { DialogBody("${controller.state.moves} moves. Every deal can be won — this one was.") },
+            text = {
+                DialogBody(
+                    "${controller.state.moves} moves in ${clock(controller.elapsed)}, " +
+                        "score ${controller.score}. Every deal can be won — this one was."
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     controller.dismissDialog()
@@ -299,42 +319,39 @@ fun SolitaireScreen(controller: GameController) {
     }
 }
 
+private fun clock(seconds: Int): String = "%02d:%02d".format(seconds / 60, seconds % 60)
+
+// ------------------------------------------------------------- status bar
+
 @Composable
-private fun Header(controller: GameController) {
+private fun StatusBar(controller: GameController) {
     var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().background(FeltDark).padding(start = 10.dp, end = 2.dp),
+        Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f)) {
-            Text("Solitaire", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
-            Text(
-                controller.flash ?: controller.hintText ?: subtitle(controller),
-                fontSize = 10.sp,
-                color = when {
-                    controller.flash != null -> Color(0xFFFFCC80)
-                    controller.hintText != null -> Gold
-                    controller.dealVerdict == DealVerdict.UNWINNABLE -> Color(0xFFFF8A80)
-                    else -> Color(0xFFB9E3C8)
-                },
-                maxLines = 1
-            )
-        }
-        IconButton(onClick = { controller.undo() }, enabled = controller.canUndo, modifier = Modifier.size(38.dp)) {
-            Icon(
-                Icons.Default.Undo,
-                contentDescription = "Undo",
-                tint = if (controller.canUndo) Color.White else Color(0x66FFFFFF)
-            )
-        }
-        IconButton(onClick = { controller.showHint() }, modifier = Modifier.size(38.dp)) {
-            Icon(Icons.Default.Lightbulb, contentDescription = "Hint", tint = Color.White)
-        }
         Box {
-            IconButton(onClick = { menu = true }, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.Default.MoreVert, contentDescription = "Menu", tint = Color.White)
+            Box(
+                Modifier.size(30.dp).clip(CircleShape).noRipple { menu = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White, modifier = Modifier.size(22.dp))
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { MenuText("Check winnability") },
+                    onClick = {
+                        menu = false
+                        controller.checkWinnability()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { MenuText("Restart this deal") },
+                    onClick = {
+                        menu = false
+                        controller.restart()
+                    }
+                )
                 DropdownMenuItem(
                     text = { MenuText("New winnable deal") },
                     onClick = {
@@ -349,38 +366,113 @@ private fun Header(controller: GameController) {
                         controller.newGame(GameMode.CLASSIC)
                     }
                 )
-                DropdownMenuItem(
-                    text = { MenuText("Restart this deal") },
-                    onClick = {
-                        menu = false
-                        controller.restart()
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Row(
+            Modifier.weight(1f).height(24.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0x66000000))
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            val message = controller.flash ?: controller.hintText ?: when {
+                controller.dealVerdict == DealVerdict.UNWINNABLE -> "⛔ No solution — new deal"
+                else -> null
+            }
+            if (message != null) {
+                Text(
+                    message,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    color = when {
+                        controller.flash != null -> Color(0xFFFFCC80)
+                        controller.hintText != null -> Gold
+                        else -> Color(0xFFFF8A80)
                     }
                 )
-                DropdownMenuItem(
-                    text = { MenuText("Check winnability") },
-                    onClick = {
-                        menu = false
-                        controller.checkWinnability()
-                    }
-                )
+            } else {
+                StatusValue("Score:", controller.score.toString().padStart(5, '0'))
+                StatusValue("Time:", clock(controller.elapsed))
+                StatusValue("Moves:", controller.state.moves.toString())
             }
         }
     }
 }
 
-private fun subtitle(c: GameController): String {
-    if (c.dealVerdict == DealVerdict.UNWINNABLE) return "⛔ No solution — new deal"
-    val n = c.state.moves
-    val moves = if (n == 1) "1 move" else "$n moves"
-    val base = when {
-        c.mode == GameMode.WINNABLE ->
-            if (c.dealVerdict == DealVerdict.WINNABLE) "✓ Winnable" else "Winnable deal"
-        c.dealVerdict == DealVerdict.CHECKING -> "Random · checking…"
-        c.dealVerdict == DealVerdict.WINNABLE -> "Random · solvable"
-        c.dealVerdict == DealVerdict.UNKNOWN -> "Random · unproven"
-        else -> "Random"
+@Composable
+private fun StatusValue(label: String, value: String) {
+    Row {
+        Text(label, fontSize = 10.sp, color = LabelGold)
+        Spacer(Modifier.width(3.dp))
+        Text(value, fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
     }
-    return "$base · $moves"
+}
+
+// ------------------------------------------------------------- bottom bar
+
+@Composable
+private fun BottomBar(controller: GameController) {
+    Row(
+        Modifier.fillMaxWidth().height(72.dp).padding(horizontal = 2.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BarButton("New Game", Icons.Default.Add, primary = true, enabled = true) {
+            controller.newGame()
+        }
+        BarButton("Winnable", Icons.Default.Star, enabled = controller.hasBundledSeeds) {
+            controller.newGame(GameMode.WINNABLE)
+        }
+        BarButton("Shuffle", Icons.Default.Shuffle) {
+            controller.newGame(GameMode.CLASSIC)
+        }
+        BarButton("Hint", Icons.Default.Lightbulb) {
+            controller.showHint()
+        }
+        BarButton("Undo", Icons.Default.Undo, enabled = controller.canUndo) {
+            controller.undo()
+        }
+    }
+}
+
+@Composable
+private fun BarButton(
+    label: String,
+    icon: ImageVector,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.width(60.dp)
+    ) {
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(if (primary) Color.White else Color(0x59000000))
+                .border(1.5.dp, Color.White.copy(alpha = if (enabled) 0.8f else 0.3f), CircleShape)
+                .noRipple { if (enabled) onClick() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = if (primary) Color(0xFF06701F) else Color.White.copy(alpha = if (enabled) 1f else 0.5f),
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            label,
+            fontSize = 9.sp,
+            color = Color.White.copy(alpha = if (enabled) 1f else 0.6f),
+            maxLines = 1
+        )
+    }
 }
 
 // ------------------------------------------------------------------ slots
@@ -409,10 +501,8 @@ private fun StockSlot(controller: GameController, w: Dp, h: Dp) {
 @Composable
 private fun WasteSlot(controller: GameController, w: Dp, h: Dp) {
     val waste = controller.state.waste
-    // Wider than one card so the fan can spread towards the foundations.
     Box(Modifier.width(w * 1.4f).height(h)) {
         if (waste.isEmpty()) {
-            // Keep the empty slot next to the stock, where the first card will land.
             Box(Modifier.align(Alignment.CenterEnd)) {
                 EmptySlot(w, h, label = "", highlighted = false, onClick = { })
             }
@@ -446,26 +536,23 @@ private fun FoundationSlot(controller: GameController, index: Int, w: Dp, h: Dp,
     }
     Box(Modifier.width(w).height(h)) {
         if (pile.isEmpty()) {
-            EmptySlot(w, h, label = "A", highlighted = false) { controller.tapFoundation(index) }
+            EmptySlot(w, h, label = "A", gold = true) { controller.tapFoundation(index) }
         } else {
             PlayingCard(
                 card = pile.last(),
                 width = w,
                 height = h,
-                modifier = Modifier,
                 selected = controller.selection is Selection.Foundation &&
                     (controller.selection as Selection.Foundation).pile == index,
                 hinted = hinted,
                 onClick = { controller.tapFoundation(index) }
             )
         }
-        if (destinationsHint(hinted, isDestination)) {
+        if (hinted || isDestination) {
             DropTarget(w, h, if (hinted) Gold else AcceptGreen)
         }
     }
 }
-
-private fun destinationsHint(hinted: Boolean, isDestination: Boolean) = hinted || isDestination
 
 @Composable
 private fun TableauColumn(
@@ -500,7 +587,7 @@ private fun TableauColumn(
             .noRipple { controller.tapPile(pileIndex) }
     ) {
         if (pile.isEmpty()) {
-            EmptySlot(cardW, cardH, label = "K", highlighted = false) {
+            EmptySlot(cardW, cardH, label = "K", gold = false) {
                 controller.tapPile(pileIndex)
             }
         } else {
@@ -522,22 +609,17 @@ private fun TableauColumn(
                 )
             }
         }
-        // The receiving position: gold for a hint, green for the current selection.
         if (destHint || isDestination) {
-            val dropY = if (offsets.isEmpty()) 0.dp else offsets.last() + cardH * 0.28f
-            DropTarget(
-                cardW, cardH,
-                if (destHint) Gold else AcceptGreen,
-                Modifier.offset(y = dropY)
-            )
+                val dropY = if (offsets.isEmpty()) 0.dp else offsets.last() + cardH * 0.23f
+            DropTarget(cardW, cardH, if (destHint) Gold else AcceptGreen, Modifier.offset(y = dropY))
         }
     }
 }
 
 private fun pileOffsets(pile: List<Card>, cardH: Dp, available: Dp): List<Dp> {
     if (pile.isEmpty()) return emptyList()
-    val faceDownStep = cardH * 0.15f
-    val faceUpStep = cardH * 0.28f
+    val faceDownStep = cardH * 0.11f
+    val faceUpStep = cardH * 0.23f
     var y = 0.dp
     val raw = ArrayList<Dp>(pile.size)
     for (i in pile.indices) {
@@ -552,13 +634,12 @@ private fun pileOffsets(pile: List<Card>, cardH: Dp, available: Dp): List<Dp> {
 
 // ----------------------------------------------------------------- cards
 
-/** Bright translucent marker over a pile that will accept the selected card. */
 @Composable
 private fun DropTarget(w: Dp, h: Dp, color: Color, modifier: Modifier = Modifier) {
     Box(
         modifier.width(w).height(h).clip(slotShape)
-            .background(color.copy(alpha = 0.30f))
-            .border(3.dp, color, slotShape)
+            .background(color.copy(alpha = 0.28f))
+            .border(2.5.dp, color, slotShape)
     )
 }
 
@@ -567,19 +648,33 @@ private fun EmptySlot(
     w: Dp,
     h: Dp,
     label: String,
-    highlighted: Boolean,
+    gold: Boolean = false,
+    highlighted: Boolean = false,
     onClick: () -> Unit
 ) {
     Box(
         Modifier.width(w).height(h)
             .clip(slotShape)
-            .background(Color(0x33000000))
-            .border(1.dp, if (highlighted) Gold else Color(0x88000000), slotShape)
+            .background(if (gold) Color(0x332B4A12) else Color(0x33000000))
+            .border(
+                if (gold) 2.dp else 1.dp,
+                when {
+                    highlighted -> Gold
+                    gold -> FoundationGold
+                    else -> Color(0x70000000)
+                },
+                slotShape
+            )
             .noRipple(onClick),
         contentAlignment = Alignment.Center
     ) {
         if (label.isNotEmpty()) {
-            Text(label, color = Color(0x55FFFFFF), fontSize = (w.value * 0.34f).sp)
+            Text(
+                label,
+                color = if (gold) FoundationGold else Color(0x55FFFFFF),
+                fontSize = (w.value * if (gold) 0.48f else 0.34f).sp,
+                fontFamily = FontFamily.Serif
+            )
         }
     }
 }
@@ -590,13 +685,35 @@ private fun CardBack(w: Dp, h: Dp, modifier: Modifier = Modifier) {
         modifier.width(w).height(h)
             .shadow(2.dp, slotShape, clip = false)
             .clip(slotShape)
-            .background(Brush.verticalGradient(listOf(Color(0xFF25439B), Color(0xFF15295F))))
-            .border(1.dp, Color(0xFF0B1740), slotShape)
+            .background(Brush.verticalGradient(listOf(Color(0xFF24509E), Color(0xFF12306E))))
+            .border(1.dp, Color(0xFF0A1C42), slotShape)
     ) {
         Box(
-            Modifier.padding(w * 0.10f).fillMaxSize().clip(slotShape)
-                .border(1.dp, Color(0x6660A5FA), slotShape)
-        )
+            Modifier.padding(w * 0.07f).fillMaxSize()
+                .clip(slotShape)
+                .border(1.dp, Color(0x99A9C6F5), slotShape)
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val step = size.width / 4.2f
+                val r = step * 0.20f
+                var y = step * 0.5f
+                while (y < size.height) {
+                    var x = step * 0.5f
+                    while (x < size.width) {
+                        val p = Path().apply {
+                            moveTo(x, y - r)
+                            lineTo(x + r, y)
+                            lineTo(x, y + r)
+                            lineTo(x - r, y)
+                            close()
+                        }
+                        drawPath(p, Color(0x55A9C6F5))
+                        x += step
+                    }
+                    y += step
+                }
+            }
+        }
     }
 }
 
@@ -614,27 +731,21 @@ private fun PlayingCard(
     val border = when {
         hinted -> Gold
         selected -> Color(0xFFFFD54F)
-        !card.faceUp -> Color(0xFF0B1740)
-        else -> Color(0xFF8E8E8E)
+        !card.faceUp -> Color(0xFF0A1C42)
+        else -> Color(0xFF9A9A9A)
     }
     val borderWidth = if (hinted || selected) 2.dp else 1.dp
     var m = modifier.width(width).height(height)
-        .shadow(if (selected || hinted) 7.dp else 2.dp, slotShape, clip = false)
+        .shadow(if (selected || hinted) 6.dp else 1.5.dp, slotShape, clip = false)
     if (dimmed) m = m.alpha(0.35f)
     m = m.clip(slotShape)
     if (onClick != null) m = m.noRipple(onClick)
     Box(
-        m.background(
-            if (card.faceUp) Brush.verticalGradient(listOf(Color.White, Color(0xFFEDEDED)))
-            else Brush.verticalGradient(listOf(Color(0xFF25439B), Color(0xFF15295F))),
-            slotShape
-        ).border(borderWidth, border, slotShape)
+        m.background(if (card.faceUp) Color(0xFFFDFDFB) else Color(0xFF17356F), slotShape)
+            .border(borderWidth, border, slotShape)
     ) {
         if (!card.faceUp) {
-            Box(
-                Modifier.padding(width * 0.10f).fillMaxSize().clip(slotShape)
-                    .border(1.dp, Color(0x6660A5FA), slotShape)
-            )
+            CardBack(width, height, Modifier.fillMaxSize())
         } else {
             CardFace(card, width, height)
         }
@@ -644,17 +755,33 @@ private fun PlayingCard(
 @Composable
 private fun CardFace(card: Card, w: Dp, h: Dp) {
     val color = if (card.red) CardRed else CardBlack
-    val corner = (w.value * 0.27f).sp
-    val pip = (w.value * 0.46f).sp
+    val rankSize = (w.value * 0.30f).sp
+    val suitSize = (w.value * 0.24f).sp
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.align(Alignment.TopStart).padding(start = w * 0.07f, top = h * 0.03f)) {
-            Text(card.rankLabel, color = color, fontSize = corner, fontWeight = FontWeight.Bold)
-            Text(card.suit.symbol, color = color, fontSize = corner, lineHeight = corner * 0.9f)
+        Row(
+            Modifier.align(Alignment.TopStart).padding(start = w * 0.06f, top = h * 0.02f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                card.rankLabel,
+                color = color,
+                fontSize = rankSize,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.width(w * 0.02f))
+            Text(
+                card.suit.symbol,
+                color = color,
+                fontSize = suitSize,
+                fontFamily = FontFamily.Serif
+            )
         }
         Text(
             card.suit.symbol,
             color = color,
-            fontSize = pip,
+            fontSize = (w.value * 0.52f).sp,
+            fontFamily = FontFamily.Serif,
             modifier = Modifier.align(Alignment.Center).offset(y = h * 0.10f)
         )
     }

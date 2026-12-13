@@ -15,8 +15,11 @@ Package `com.databarn8.solitaire`, minSdk 26, Compose UI.
   two or more homes it is selected and **every receiving position is filled
   green**, so the choice is visible instead of silently ignored. If nothing can
   take the card the header says so.
-- **Layout:** foundations on the left, the flip-through stock and waste on the
-  right, cards with a soft shadow so the board reads as stacked paper.
+- **Layout:** foundations on the left, the flip-through waste and stock on the
+  right, one-line corner indices, gold Ace foundations and an ornate blue back,
+  on a radial green table.
+- **Chrome:** a status pill with Score / Time / Moves at the top, and a circular
+  action bar at the bottom (New Game, Winnable, Shuffle, Hint, Undo).
 - **The game is saved after every move**, so closing the app or a crash resumes
   the same deal. Undo steps are not carried across a restart.
 - **Hint** — picks a *random legal move*, not a winning line. Press it again and

@@ -42,6 +42,8 @@ class GameController(
         const val PREF_STATE = "saved_state"
         const val PREF_SEED = "saved_seed"
         const val PREF_VERDICT = "saved_verdict"
+        const val PREF_SCORE = "saved_score"
+        const val PREF_ELAPSED = "saved_elapsed"
     }
 
     var mode by mutableStateOf(GameMode.CLASSIC)
@@ -65,6 +67,20 @@ class GameController(
         private set
     var dealVerdict by mutableStateOf<DealVerdict?>(null)
         private set
+    var score by mutableStateOf(0)
+        private set
+    var elapsed by mutableStateOf(0)
+        private set
+
+    init {
+        // A simple game clock: one tick a second while the deal is unfinished.
+        scope.launch {
+            while (true) {
+                delay(1000)
+                if (dialog != GameDialog.Won) elapsed += 1
+            }
+        }
+    }
 
     private var currentSeed: Long = 1L
     @Volatile
@@ -84,6 +100,8 @@ class GameController(
             state = restored
             currentSeed = prefs.getLong(PREF_SEED, 0L)
             history = emptyList()
+            score = prefs.getInt(PREF_SCORE, 0)
+            elapsed = prefs.getInt(PREF_ELAPSED, 0)
             dealVerdict = prefs.getInt(PREF_VERDICT, -1).let {
                 if (it in DealVerdict.values().indices) DealVerdict.values()[it] else null
             }
@@ -105,6 +123,8 @@ class GameController(
             .putString(PREF_STATE, GameStateCodec.encode(state))
             .putLong(PREF_SEED, currentSeed)
             .putInt(PREF_VERDICT, dealVerdict?.ordinal ?: -1)
+            .putInt(PREF_SCORE, score)
+            .putInt(PREF_ELAPSED, elapsed)
             .apply()
     }
 
@@ -119,6 +139,8 @@ class GameController(
         flash = null
         dialog = null
         errors = 0
+        score = 0
+        elapsed = 0
         if (useMode == GameMode.WINNABLE) {
             if (winnableSeeds.isNotEmpty()) dealVerified() else searchAndDeal()
         } else {
@@ -128,6 +150,8 @@ class GameController(
 
     fun restart() {
         history = emptyList()
+        score = 0
+        elapsed = 0
         selection = null
         hint = null
         hintText = null
@@ -441,6 +465,12 @@ class GameController(
 
     fun applyMove(move: Move) {
         val next = Klondike.apply(state, move) ?: run { errors += 1; return }
+        when (move) {
+            is Move.TableauToFoundation, is Move.WasteToFoundation -> score += 10
+            is Move.FoundationToTableau -> score -= 2
+            else -> Unit
+        }
+        score = score.coerceAtLeast(0)
         push(next)
     }
 
@@ -452,7 +482,10 @@ class GameController(
         hintText = null
         flash = null
         when {
-            Klondike.isWon(state) -> dialog = GameDialog.Won
+            Klondike.isWon(state) -> {
+                score += 700
+                dialog = GameDialog.Won
+            }
             Klondike.isDeadEnd(state) -> dialog = GameDialog.DeadEnd
         }
         persist()
@@ -460,6 +493,7 @@ class GameController(
 
     fun undo() {
         if (history.isEmpty()) return
+        score = (score - 15).coerceAtLeast(0)
         state = history.last()
         history = history.dropLast(1)
         selection = null
