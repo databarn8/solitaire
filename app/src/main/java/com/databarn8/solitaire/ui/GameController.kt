@@ -514,8 +514,20 @@ class GameController(
             say("Still working…")
             return
         }
+        // With unlimited passes, "draw" is always legal, so the hint would keep
+        // suggesting it forever on a position that can no longer change. Say so.
+        if (Klondike.isDeadEnd(state) || Klondike.legalMoves(state).isEmpty()) {
+            hint = null
+            hintText = null
+            flash = "No moves left — start a new game"
+            dialog = GameDialog.DeadEnd
+            return
+        }
         val move = Klondike.hint(state, hint)
         if (move == null) {
+            hint = null
+            hintText = null
+            flash = "No moves left — start a new game"
             dialog = GameDialog.DeadEnd
             return
         }

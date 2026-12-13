@@ -266,6 +266,16 @@ class RulesTest {
     }
 
     @Test
+    fun aDeadPositionIsReportedAsDeadNotAsADraw() {
+        // No productive move anywhere, stock holding cards that cannot help:
+        // drawing cycles forever, so this is a dead end and hintCandidates must
+        // not pretend a draw is progress.
+        val tops = listOf(2, 3, 4, 5, 6, 7, 8).map { Card(it, Suit.CLUBS, true) }
+        val s = state(tops.map { listOf(it) }, stock = listOf(Card(9, Suit.CLUBS, false)))
+        assertTrue(Klondike.isDeadEnd(s))
+    }
+
+    @Test
     fun undoStackOrderIsPreservedByPureStates() {
         var s = Klondike.newGame(42L, 3)
         val seen = mutableListOf(s)
