@@ -386,6 +386,7 @@ private fun StatusBar(controller: GameController) {
                     message,
                     fontSize = 10.sp,
                     maxLines = 1,
+                    fontWeight = FontWeight.Bold,
                     color = when {
                         controller.flash != null -> Color(0xFFFFCC80)
                         controller.hintText != null -> Gold
@@ -447,15 +448,14 @@ private fun BarButton(
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.width(60.dp)
+        modifier = Modifier.width(60.dp).noRipple { if (enabled) onClick() }
     ) {
         Box(
             Modifier
                 .size(44.dp)
                 .clip(CircleShape)
                 .background(if (primary) Color.White else Color(0x59000000))
-                .border(1.5.dp, Color.White.copy(alpha = if (enabled) 0.8f else 0.3f), CircleShape)
-                .noRipple { if (enabled) onClick() },
+                .border(1.5.dp, Color.White.copy(alpha = if (enabled) 0.8f else 0.3f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -486,6 +486,7 @@ private fun StockSlot(controller: GameController, w: Dp, h: Dp) {
             Box(Modifier.fillMaxSize().noRipple { controller.tapStock() }) {
                 CardBack(w, h)
                 Badge("${stock.size}", Modifier.align(Alignment.BottomEnd))
+                if (controller.hint == Move.Draw) DropTarget(w, h, Gold)
             }
         } else {
             EmptySlot(

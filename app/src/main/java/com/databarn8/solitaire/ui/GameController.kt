@@ -216,10 +216,13 @@ class GameController(
         busy = "Finding a winnable deal…"
         cancelFlag = false
         scope.launch {
-            val seed = withContext(Dispatchers.Default) {
-                Solver.findWinnableSeed(3, attempts = 30, nodeBudget = 400_000, timeMs = 5_000, stop = { cancelFlag })
+            val seed = try {
+                withContext(Dispatchers.Default) {
+                    Solver.findWinnableSeed(3, attempts = 30, nodeBudget = 400_000, timeMs = 5_000, stop = { cancelFlag })
+                }
+            } finally {
+                busy = null
             }
-            busy = null
             if (seed != null) {
                 currentSeed = seed
                 state = Klondike.newGame(seed, 3)
@@ -507,7 +510,10 @@ class GameController(
     // ---------------------------------------------------------------- hints
 
     fun showHint() {
-        if (busy != null) return
+        if (busy != null) {
+            say("Still working…")
+            return
+        }
         val move = Klondike.hint(state, hint)
         if (move == null) {
             dialog = GameDialog.DeadEnd
@@ -534,10 +540,13 @@ class GameController(
         busy = "Searching for a full solution…"
         cancelFlag = false
         scope.launch {
-            val result = withContext(Dispatchers.Default) {
-                Solver.solve(snapshot, nodeBudget = 500_000, timeMs = 15_000, stop = { cancelFlag })
+            val result = try {
+                withContext(Dispatchers.Default) {
+                    Solver.solve(snapshot, nodeBudget = 500_000, timeMs = 15_000, stop = { cancelFlag })
+                }
+            } finally {
+                busy = null
             }
-            busy = null
             dealVerdict = when (result.status) {
                 Solver.Status.WON -> DealVerdict.WINNABLE
                 Solver.Status.LOST -> DealVerdict.UNWINNABLE
