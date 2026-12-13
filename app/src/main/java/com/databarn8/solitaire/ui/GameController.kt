@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.databarn8.solitaire.game.Card
 import com.databarn8.solitaire.game.GameState
+import com.databarn8.solitaire.game.GameStateCodec
 import com.databarn8.solitaire.game.Klondike
 import com.databarn8.solitaire.game.Move
 import com.databarn8.solitaire.game.Solver
@@ -37,6 +38,12 @@ class GameController(
     private val winnableSeeds: LongArray,
     private val prefs: SharedPreferences
 ) {
+    private companion object {
+        const val PREF_STATE = "saved_state"
+        const val PREF_SEED = "saved_seed"
+        const val PREF_VERDICT = "saved_verdict"
+    }
+
     var mode by mutableStateOf(GameMode.CLASSIC)
         private set
     var state by mutableStateOf(Klondike.newGame(1L))
@@ -72,7 +79,33 @@ class GameController(
             winnableSeeds.isNotEmpty() -> GameMode.WINNABLE
             else -> GameMode.CLASSIC
         }
+        val restored = prefs.getString(PREF_STATE, null)?.let { GameStateCodec.decode(it) }
+        if (restored != null && !Klondike.isWon(restored)) {
+            state = restored
+            currentSeed = prefs.getLong(PREF_SEED, 0L)
+            history = emptyList()
+            dealVerdict = prefs.getInt(PREF_VERDICT, -1).let {
+                if (it in DealVerdict.values().indices) DealVerdict.values()[it] else null
+            }
+            if (dealVerdict == null || dealVerdict == DealVerdict.CHECKING) {
+                if (mode == GameMode.WINNABLE && hasBundledSeeds) {
+                    dealVerdict = DealVerdict.WINNABLE
+                } else {
+                    checkDealInBackground()
+                }
+            }
+            return
+        }
         newGame(mode)
+    }
+
+    /** Keeps the game on disk so closing the app does not lose it. */
+    private fun persist() {
+        prefs.edit()
+            .putString(PREF_STATE, GameStateCodec.encode(state))
+            .putLong(PREF_SEED, currentSeed)
+            .putInt(PREF_VERDICT, dealVerdict?.ordinal ?: -1)
+            .apply()
     }
 
     fun newGame(useMode: GameMode = mode) {
@@ -107,6 +140,7 @@ class GameController(
         } else {
             checkDealInBackground()
         }
+        persist()
     }
 
     private fun dealRandom() {
@@ -115,6 +149,7 @@ class GameController(
         state = Klondike.newGame(seed, 3)
         history = emptyList()
         checkDealInBackground()
+        persist()
     }
 
     /**
@@ -135,6 +170,7 @@ class GameController(
                 Solver.Status.LOST -> DealVerdict.UNWINNABLE
                 else -> DealVerdict.UNKNOWN
             }
+            persist()
         }
     }
 
@@ -149,6 +185,7 @@ class GameController(
         history = emptyList()
         // These seeds were verified with the same rules offline: a solution exists.
         dealVerdict = DealVerdict.WINNABLE
+        persist()
     }
 
     private fun searchAndDeal() {
@@ -164,6 +201,7 @@ class GameController(
                 state = Klondike.newGame(seed, 3)
                 history = emptyList()
                 dealVerdict = DealVerdict.WINNABLE
+                persist()
             } else {
                 dialog = GameDialog.Message(
                     "No verified deal found",
@@ -228,6 +266,7 @@ class GameController(
         val sel = selection
         if (sel != null) {
             if (sel is Selection.Tableau && sel.pile == pile && sel.index == index) {
+                if (hint != null) return
                 selection = null
                 return
             }
@@ -415,6 +454,7 @@ class GameController(
             Klondike.isWon(state) -> dialog = GameDialog.Won
             Klondike.isDeadEnd(state) -> dialog = GameDialog.DeadEnd
         }
+        persist()
     }
 
     fun undo() {
@@ -426,6 +466,7 @@ class GameController(
         hintText = null
         flash = null
         dialog = null
+        persist()
     }
 
     // ---------------------------------------------------------------- hints
@@ -439,7 +480,15 @@ class GameController(
         }
         hint = move
         hintText = Klondike.describe(state, move)
-        selection = null
+        // Select the hinted card as well, so tapping the highlighted destination
+        // completes the move instead of being treated as a fresh tap.
+        selection = when (move) {
+            is Move.TableauToTableau -> Selection.Tableau(move.from, move.cardIndex)
+            is Move.TableauToFoundation -> Selection.Tableau(move.from, state.tableau[move.from].lastIndex)
+            is Move.WasteToTableau, is Move.WasteToFoundation -> Selection.Waste
+            is Move.FoundationToTableau -> Selection.Foundation(move.foundation)
+            Move.Draw -> null
+        }
     }
 
     // ------------------------------------------------------- winnability
@@ -477,6 +526,7 @@ class GameController(
                 Solver.Status.LOST -> "Unwinnable"
                 Solver.Status.UNKNOWN -> "Unknown"
             }
+            persist()
             dialog = GameDialog.Message(title, text)
         }
     }

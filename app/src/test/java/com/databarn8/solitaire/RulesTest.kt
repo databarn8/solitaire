@@ -196,6 +196,34 @@ class RulesTest {
     }
 
     @Test
+    fun aGameSurvivesBeingSavedAndRestored() {
+        var s = Klondike.newGame(1234567L, 3)
+        repeat(4) { s = Klondike.draw(s)!! }
+        val move = Klondike.legalMoves(s).first { it !is Move.Draw }
+        s = Klondike.apply(s, move) ?: s
+        val text = com.databarn8.solitaire.game.GameStateCodec.encode(s)
+        val back = com.databarn8.solitaire.game.GameStateCodec.decode(text)
+        assertNotNull(back)
+        assertEquals(s.tableau, back!!.tableau)
+        assertEquals(s.foundations, back.foundations)
+        assertEquals(s.stock, back.stock)
+        assertEquals(s.waste, back.waste)
+        assertEquals(s.moves, back.moves)
+        assertEquals(text, com.databarn8.solitaire.game.GameStateCodec.encode(back))
+    }
+
+    @Test
+    fun aCorruptSaveIsRejectedRatherThanLoaded() {
+        val codec = com.databarn8.solitaire.game.GameStateCodec
+        assertNull(codec.decode(""))
+        assertNull(codec.decode("nonsense"))
+        assertNull(codec.decode("v1|0|3|;;;|;;;||"))       // no cards at all
+        val good = codec.encode(Klondike.newGame(9L, 3))
+        assertNull(codec.decode(good.replaceFirst("v1|", "v2|")))  // wrong version
+        assertNull(codec.decode(good.substring(0, good.length - 3))) // truncated
+    }
+
+    @Test
     fun undoStackOrderIsPreservedByPureStates() {
         var s = Klondike.newGame(42L, 3)
         val seen = mutableListOf(s)

@@ -17,6 +17,8 @@ Package `com.databarn8.solitaire`, minSdk 26, Compose UI.
   take the card the header says so.
 - **Layout:** foundations on the left, the flip-through stock and waste on the
   right, cards with a soft shadow so the board reads as stacked paper.
+- **The game is saved after every move**, so closing the app or a crash resumes
+  the same deal. Undo steps are not carried across a restart.
 - **Hint** — picks a *random legal move*, not a winning line. Press it again and
   you get a different move. Foundation-to-tableau moves and stock draws are only
   suggested when nothing better exists.
