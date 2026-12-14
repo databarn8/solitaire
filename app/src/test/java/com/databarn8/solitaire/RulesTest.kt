@@ -289,4 +289,80 @@ class RulesTest {
         assertEquals(21, seen[1].stock.size)
         assertEquals(24, seen[5].stock.size + seen[5].waste.size)
     }
+
+    @Test
+    fun twoLegalColumnsResolveToTheLeftmost() {
+        val s = state(
+            listOf(
+                listOf(Card(7, Suit.SPADES, true)),
+                listOf(Card(7, Suit.CLUBS, true)),
+                listOf(Card(6, Suit.HEARTS, true))
+            )
+        )
+        val destinations = Klondike.tableauDestinations(s, 2, 0)
+        assertEquals("both sevens take the six", listOf(0, 1), destinations.sorted())
+        assertEquals(0, Klondike.preferredDestination(destinations))
+        assertNull(Klondike.preferredDestination(emptyList()))
+    }
+
+    @Test
+    fun autoFinishNeedsEveryCardFaceUpAndAnUnfinishedDeal() {
+        assertTrue(Klondike.canAutoFinish(state(listOf(listOf(Card(5, Suit.CLUBS, true))))))
+        assertFalse("a hidden card can still matter", Klondike.canAutoFinish(state(listOf(listOf(Card(5, Suit.CLUBS, false))))))
+        val won = state(
+            List(7) { emptyList() },
+            foundations = Suit.values().map { suit -> (1..13).map { Card(it, suit, true) } }
+        )
+        assertFalse("already won", Klondike.canAutoFinish(won))
+    }
+
+    @Test
+    fun autoFinishSendsTheLastKingsHome() {
+        val foundations = Suit.values().map { suit -> (1..12).map { Card(it, suit, true) } }
+        val kings = Suit.values().map { Card(13, it, true) }
+        val s = state(
+            tableau = kings.map { listOf(it) } + List(3) { emptyList() },
+            foundations = foundations
+        )
+        val moves = Klondike.autoFinishMoves(s)
+        assertNotNull("the four kings are enough", moves)
+        assertEquals(4, moves!!.size)
+        var t = s
+        for (move in moves) t = Klondike.apply(t, move)!!
+        assertTrue(Klondike.isWon(t))
+    }
+
+    @Test
+    fun autoFinishTurnsTheStockWhenTheMissingCardIsThere() {
+        // Clubs, diamonds and hearts are one king from home; spades are A + K..3
+        // in a column with the two in the stock.
+        val foundations = listOf(
+            (1..12).map { Card(it, Suit.CLUBS, true) },
+            (1..12).map { Card(it, Suit.DIAMONDS, true) },
+            (1..12).map { Card(it, Suit.HEARTS, true) },
+            listOf(Card(1, Suit.SPADES, true))
+        )
+        val spadesColumn = listOf(13) + (12 downTo 3)
+        val s = state(
+            tableau = listOf(
+                listOf(Card(13, Suit.CLUBS, true)),
+                listOf(Card(13, Suit.DIAMONDS, true)),
+                listOf(Card(13, Suit.HEARTS, true)),
+                spadesColumn.map { Card(it, Suit.SPADES, true) }
+            ) + List(3) { emptyList() },
+            foundations = foundations,
+            stock = listOf(Card(2, Suit.SPADES, false))
+        )
+        val moves = Klondike.autoFinishMoves(s)
+        assertNotNull("drawing reaches the two", moves)
+        assertTrue("it had to turn the stock", moves!!.any { it is Move.Draw })
+        var t = s
+        for (move in moves) t = Klondike.apply(t, move)!!
+        assertTrue(Klondike.isWon(t))
+    }
+
+    @Test
+    fun autoFinishRefusesWhenNothingCanReachTheFoundations() {
+        assertNull(Klondike.autoFinishMoves(state(List(7) { emptyList() })))
+    }
 }

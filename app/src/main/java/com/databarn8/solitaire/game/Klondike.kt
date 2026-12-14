@@ -318,6 +318,59 @@ object Klondike {
             .distinct()
 
     /**
+     * Several columns can accept the same card and any of them is legal, so the
+     * game does not ask: it takes the leftmost. (Only a king can reach an empty
+     * column, so the choice is always between real piles.)
+     */
+    fun preferredDestination(destinations: List<Int>): Int? = destinations.minOrNull()
+
+    /** No hidden card is left, so the rest of the deal can be played out. */
+    fun canAutoFinish(state: GameState): Boolean =
+        !isWon(state) && state.tableau.all { pile -> pile.all { it.faceUp } }
+
+    /**
+     * The moves that send every remaining card to its foundation, or null when
+     * cycling the stock cannot expose a playable card.
+     *
+     * With nothing face down, the top of each column is its lowest card, so a
+     * foundation move never blocks the card below it: repeatedly send the tops
+     * home and turn the stock, and a finishable deal always finishes.
+     */
+    fun autoFinishMoves(state: GameState, maxSteps: Int = 600): List<Move>? {
+        var s = state
+        val moves = ArrayList<Move>()
+        val seen = HashSet<Long>()
+        var steps = 0
+        while (!isWon(s) && steps++ < maxSteps) {
+            var move: Move? = null
+            for (p in s.tableau.indices) {
+                val top = s.tableau[p].lastOrNull() ?: continue
+                val f = s.foundations.indices.firstOrNull { canPlaceOnFoundation(top, s.foundations[it]) }
+                if (f != null) { move = Move.TableauToFoundation(p, f); break }
+            }
+            if (move == null) {
+                val top = s.waste.lastOrNull()
+                val f = top?.let { card ->
+                    s.foundations.indices.firstOrNull { canPlaceOnFoundation(card, s.foundations[it]) }
+                }
+                if (top != null && f != null) move = Move.WasteToFoundation(f)
+            }
+            if (move != null) {
+                s = apply(s, move) ?: return null
+                moves.add(move)
+                seen.clear()          // the position changed; a new cycle may help
+                continue
+            }
+            // Nothing exposed fits. A full turn of the stock with no foundation
+            // move in between means the rest is unreachable.
+            if (!seen.add(stockSignature(s))) return null
+            s = draw(s) ?: return null
+            moves.add(Move.Draw)
+        }
+        return if (isWon(s)) moves else null
+    }
+
+    /**
      * A move that actually changes the position: it turns a face-down card over,
      * frees a column, fills a foundation, or advances the waste.
      *

@@ -11,10 +11,16 @@ Package `com.databarn8.solitaire`, minSdk 26, Compose UI.
 - **Klondike, Draw 3** — 7 tableau columns, 4 foundations, stock and waste.
 - **Drag and drop.** Drag a card or a whole sequence onto a pile or a foundation.
 - **Tap to play.** A single tap plays the obvious move: a safe card goes to its
-  foundation, and a card with exactly one legal spot moves there. When a card has
-  two or more homes it is selected and **every receiving position is filled
-  green**, so the choice is visible instead of silently ignored. If nothing can
-  take the card the header says so.
+  foundation, and a card with somewhere to go is moved there. When two columns
+  can take the same card either one is legal, so the game plays the leftmost
+  instead of asking — no second tap. A tap on the top card of a run moves the
+  whole run the same way. If nothing can take the card the header says so.
+- **Auto finish.** Once no card is face down the bottom bar offers **Finish**:
+  it sends every remaining card to its foundation (turning the stock as needed)
+  and shows the win. Each step stays on the undo stack.
+- **Wide fans.** A pile with no hidden cards fans as wide as the column allows
+  (up to 0.38 of a card height per card), so a card in the middle of a run is a
+  real touch target instead of a sliver. Hidden cards stay compact.
 - **Layout:** foundations on the left, the flip-through waste and stock on the
   right, one-line corner indices, gold Ace foundations and an ornate blue back,
   on a radial green table.

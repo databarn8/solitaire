@@ -89,6 +89,42 @@ class GameController(
     val hasBundledSeeds: Boolean get() = winnableSeeds.isNotEmpty()
     val canUndo: Boolean get() = history.isNotEmpty()
 
+    /** Nothing is face down, so the rest of the deal can be played out. */
+    val canAutoFinish: Boolean get() = Klondike.canAutoFinish(state)
+
+    /**
+     * Sends every remaining card to its foundation, keeping each step on the
+     * undo stack. Only offered when no card is hidden.
+     */
+    fun autoFinish() {
+        if (busy != null) return
+        val moves = Klondike.autoFinishMoves(state)
+        if (moves == null) {
+            say("The rest cannot be finished automatically")
+            return
+        }
+        if (moves.isEmpty()) return
+        var s = state
+        var gained = 0
+        for (move in moves) {
+            val next = Klondike.apply(s, move) ?: break
+            history = history + s
+            if (move is Move.TableauToFoundation || move is Move.WasteToFoundation) gained += 10
+            s = next
+        }
+        state = s
+        score = (score + gained).coerceAtLeast(0)
+        selection = null
+        hint = null
+        hintText = null
+        flash = null
+        if (Klondike.isWon(state)) {
+            score += 700
+            dialog = GameDialog.Won
+        }
+        persist()
+    }
+
     fun startFirstGame() {
         mode = when {
             prefs.getString("mode", "W") == "C" -> GameMode.CLASSIC
@@ -310,21 +346,32 @@ class GameController(
 
         // A single top card can go somewhere on its own.
         if (index == cards.lastIndex) {
-            val me = Selection.Tableau(pile, index)
             val foundation = foundationFor(card)
             val places = Klondike.tableauDestinations(state, pile, index)
-                .filter { Klondike.isProductiveMove(state, Move.TableauToTableau(pile, index, it)) }
             // Send it home when that is free of risk, or when home is the only home.
             if (foundation != null && (Klondike.isSafeForFoundation(state, card) || places.isEmpty())) {
                 applyMove(Move.TableauToFoundation(pile, foundation))
                 return
             }
-            if (places.size == 1) {
-                applyMove(moveToPile(me, places[0])!!)
+            // Two columns can take it and either is legal: play the leftmost
+            // instead of stopping to ask.
+            val dest = Klondike.preferredDestination(places)
+            val move = dest?.let { moveToPile(Selection.Tableau(pile, index), it) }
+            if (move != null) {
+                applyMove(move)
                 return
             }
             if (places.isEmpty() && foundation == null) {
                 say("${card.label}: no legal place to move it")
+            }
+        } else {
+            // A whole run with somewhere to go: play it, same rule.
+            val places = Klondike.tableauDestinations(state, pile, index)
+            val dest = Klondike.preferredDestination(places)
+            val move = dest?.let { moveToPile(Selection.Tableau(pile, index), it) }
+            if (move != null) {
+                applyMove(move)
+                return
             }
         }
         selection = Selection.Tableau(pile, index)
@@ -345,8 +392,9 @@ class GameController(
             applyMove(Move.WasteToFoundation(foundation))
             return
         }
-        if (places.size == 1) {
-            applyMove(Move.WasteToTableau(places[0]))
+        val dest = Klondike.preferredDestination(places)
+        if (dest != null) {
+            applyMove(Move.WasteToTableau(dest))
             return
         }
         if (places.isEmpty() && foundation == null) {

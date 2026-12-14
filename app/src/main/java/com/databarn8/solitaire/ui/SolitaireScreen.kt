@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -432,6 +433,14 @@ private fun BottomBar(controller: GameController) {
         BarButton("Hint", Icons.Default.Lightbulb) {
             controller.showHint()
         }
+        BarButton(
+            "Finish",
+            Icons.Default.Check,
+            primary = controller.canAutoFinish,
+            enabled = controller.canAutoFinish
+        ) {
+            controller.autoFinish()
+        }
         BarButton("Undo", Icons.Default.Undo, enabled = controller.canUndo) {
             controller.undo()
         }
@@ -611,16 +620,25 @@ private fun TableauColumn(
             }
         }
         if (destHint || isDestination) {
-                val dropY = if (offsets.isEmpty()) 0.dp else offsets.last() + cardH * 0.23f
+            val step = if (offsets.size >= 2) offsets.last() - offsets[offsets.size - 2] else cardH * 0.30f
+            val dropY = if (offsets.isEmpty()) 0.dp else offsets.last() + step
             DropTarget(cardW, cardH, if (destHint) Gold else AcceptGreen, Modifier.offset(y = dropY))
         }
     }
 }
 
-private fun pileOffsets(pile: List<Card>, cardH: Dp, available: Dp): List<Dp> {
+internal fun pileOffsets(pile: List<Card>, cardH: Dp, available: Dp): List<Dp> {
     if (pile.isEmpty()) return emptyList()
-    val faceDownStep = cardH * 0.11f
-    val faceUpStep = cardH * 0.23f
+    val faceDownStep = cardH * 0.10f
+    // A pile with no hidden cards gets the tallest exposed strip that still fits,
+    // so the card you want to grab is easy to hit. Hidden cards stay compact.
+    val upCount = pile.dropLast(1).count { it.faceUp }
+    val downCount = pile.size - 1 - upCount
+    val maxUpStep = cardH * 0.38f
+    val minUpStep = cardH * 0.20f
+    val room = available - cardH - faceDownStep * downCount
+    val faceUpStep = if (upCount == 0) maxUpStep
+        else (room / upCount.toFloat()).coerceIn(minUpStep, maxUpStep)
     var y = 0.dp
     val raw = ArrayList<Dp>(pile.size)
     for (i in pile.indices) {
